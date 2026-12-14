@@ -11,9 +11,13 @@ hondana is a separate project and is not affiliated with Manatan.
 
 ## Releases
 
-Every change to `main` that passes the checks is released: a static Linux x86_64 binary under
-[Releases](https://github.com/Laer-Smart/hondana/releases) and a container image,
-`ghcr.io/laer-smart/hondana:latest`.
+Every change to `main` that passes the checks is released under
+[Releases](https://github.com/Laer-Smart/hondana/releases), with binaries for Linux (x86_64 and
+arm64), macOS (Apple silicon and Intel) and Windows (x86_64), and a container image for amd64 and
+arm64, `ghcr.io/laer-smart/hondana:latest`.
+
+The binaries are not signed. macOS blocks a downloaded one until you run
+`xattr -d com.apple.quarantine hondana`; Windows may warn the first time.
 
 ## Docker
 

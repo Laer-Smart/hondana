@@ -16,12 +16,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --release --locked
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: hondana-linux-x86_64
-          path: target/release/hondana
-          retention-days: 14
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -39,9 +33,81 @@ jobs:
           sleep 5
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4600/api/decks)" = 401
           curl -sf -u any:test http://127.0.0.1:4600/api/decks
-  release:
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*/\1/p' Cargo.toml)
+          name="hondana-$base.$GITHUB_RUN_NUMBER-${{ matrix.name }}"
+          mkdir -p "$name" dist
+          cp LICENSE README.md "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/${{ matrix.target }}/release/hondana.exe "$name/"
+            7z a "dist/$name.zip" "$name"
+            file="$name.zip"
+          else
+            cp target/${{ matrix.target }}/release/hondana "$name/"
+            if [ "$RUNNER_OS" = Linux ]; then cp deploy/* "$name/"; fi
+            tar -czf "dist/$name.tar.gz" "$name"
+            file="$name.tar.gz"
+          fi
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hondana-${{ matrix.name }}
+          path: dist/
+          retention-days: 14
+  image:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, docker]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push this architecture
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:build-$GITHUB_RUN_NUMBER-${{ matrix.arch }}"
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" .
+          docker push "$image"
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -50,33 +116,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Version from Cargo.toml and this run
-        run: |
-          base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*/\1/p' Cargo.toml)
-          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-      - name: Static Linux binary
-        run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
-          rustup target add x86_64-unknown-linux-musl
-          cargo build --release --locked --target x86_64-unknown-linux-musl
-          name="hondana-$VERSION-linux-x86_64"
-          mkdir "$name"
-          cp target/x86_64-unknown-linux-musl/release/hondana LICENSE README.md deploy/* "$name/"
-          tar -czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Container image
+      - name: Version from Cargo.toml and this run
+        run: |
+          base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*/\1/p' Cargo.toml)
+          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: One image for both architectures
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            -t "$image:$VERSION" -t "$image:latest" .
-          docker push "$image:$VERSION"
-          docker push "$image:latest"
+          docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" \
+            "$image:build-$GITHUB_RUN_NUMBER-amd64" "$image:build-$GITHUB_RUN_NUMBER-arm64"
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" hondana-*.tar.gz hondana-*.sha256 --target "$GITHUB_SHA" --generate-notes
+        run: gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --generate-notes
