@@ -9,6 +9,12 @@ hondana is a separate project and is not affiliated with Manatan.
 
 **Early days.** Today it imports flashcards and lets you review them. It does not read books yet.
 
+## Releases
+
+Every change to `main` that passes the checks is released: a static Linux x86_64 binary under
+[Releases](https://github.com/Laer-Smart/hondana/releases) and a container image,
+`ghcr.io/laer-smart/hondana:latest`.
+
 ## Docker
 
 ```
