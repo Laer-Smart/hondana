@@ -260,6 +260,7 @@ pub fn run(
         .env("HONDANA_SCHEMA", &schema)
         .env_remove("HONDANA_PASSWORD")
         .env_remove("HONDANA_SUWAYOMI")
+        .env_remove("HONDANA_MANATAN")
         .stdin(Stdio::null())
         .stdout(File::create(&stdout)?)
         .stderr(File::create(&stderr)?);
