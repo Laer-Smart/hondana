@@ -162,7 +162,11 @@ fn media_type(name: &str) -> &'static str {
 }
 
 /// Serves one media file, honouring byte ranges: Safari will not play audio without them.
-async fn media(State(app): State<Shared>, Path(name): Path<String>, request: Request) -> Response {
+pub(crate) async fn media(
+    State(app): State<Shared>,
+    Path(name): Path<String>,
+    request: Request,
+) -> Response {
     if !render::is_media_name(&name) {
         return StatusCode::NOT_FOUND.into_response();
     }
