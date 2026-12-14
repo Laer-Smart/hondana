@@ -83,14 +83,14 @@ impl<R: Read + Seek> Archive<R> {
     /// `<kind>_1.json`, `<kind>_2.json` and so on, in number order.
     fn banks(&self, kind: &str) -> Vec<String> {
         let mut banks = BTreeMap::new();
-        for name in self.zip.file_names() {
+        for name in self.zip.file_names().filter_map(Result::ok) {
             let number = name
                 .strip_prefix(kind)
                 .and_then(|n| n.strip_prefix('_'))
                 .and_then(|n| n.strip_suffix(".json"))
                 .and_then(|n| n.parse::<u32>().ok());
             if let Some(number) = number {
-                banks.insert(number, name.to_owned());
+                banks.insert(number, name.into_owned());
             }
         }
         banks.into_values().collect()

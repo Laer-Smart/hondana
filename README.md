@@ -7,8 +7,8 @@ The goal is to replace [Manatan](https://github.com/KolbyML/Manatan) for daily u
 that works well on a phone.
 hondana is a separate project and is not affiliated with Manatan.
 
-**Early days.** Today it imports flashcards, lets you review them, and explains photos of printed
-pages. It does not read books yet.
+**Early days.** Today it imports flashcards, lets you review them, reads manga, looks words up,
+and explains photos of printed pages. It does not yet look words up on the page you are reading.
 
 ## What hondana is not
 
@@ -74,6 +74,7 @@ dictionaries and pictures inside dictionaries are not supported yet.
 | `HONDANA_DATA` | Data folder | `./data` |
 | `HONDANA_LISTEN` | Address to serve on | `127.0.0.1:4600` |
 | `HONDANA_PASSWORD` | Password (any user name). Required to listen beyond this machine | none |
+| `HONDANA_SUWAYOMI` | Address of a Suwayomi-Server, such as `http://127.0.0.1:4567` | none |
 
 The password is sent with HTTP basic authentication, so put HTTPS in front (Caddy, a tunnel)
 before using it over a network.
@@ -101,6 +102,26 @@ claude mcp add hondana --env HONDANA_DATA=/path/to/data -- hondana mcp
 | `HONDANA_AGENT_TIMEOUT` | Seconds before a run is stopped | `600` |
 | `HONDANA_VOICEVOX` | [VOICEVOX](https://voicevox.hiroshiba.jp) engine for speech, e.g. `http://127.0.0.1:50021`. Without it the phone's own voice is used on the page, and cards are silent | none |
 | `HONDANA_VOICEVOX_SPEAKER` | Voice number | `2` |
+## Manga
+
+The library is at `/library`. Pages run right to left: tap the left side of the page or swipe to
+the right to go on, tap the middle for the page number and the way back. A chapter is marked read
+when its last page is shown.
+
+**Your own files** go in `manga/` in the data folder, and need nothing else:
+
+```
+manga/A Series/Chapter 1.cbz      a chapter as a CBZ or ZIP file
+manga/A Series/Chapter 2/*.jpg    or as a folder of pictures
+manga/A Series/cover.jpg          optional
+manga/A Single Volume.cbz
+```
+
+**Online sources** come from [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
+(MPL-2.0), which you install and run yourself. Add sources in its own interface, then point
+`HONDANA_SUWAYOMI` at it. If it has basic authentication turned on, write
+`http://user:password@host:port`; its other login modes are not supported. The library, read
+marks and reading positions of these manga are kept in Suwayomi.
 
 ## Roadmap
 
@@ -111,7 +132,7 @@ In the order needed to stop using Manatan:
 - [x] Dictionaries (Yomitan format) with tap-to-look-up
 - [ ] Known-word status
 - [ ] OCR, and photographing a printed page
-- [ ] Manga library and reader, with online sources through [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
+- [x] Manga library and reader, with online sources through Suwayomi-Server
 - [ ] Novels and anime, if they turn out to be needed
 
 ## Running it on a server

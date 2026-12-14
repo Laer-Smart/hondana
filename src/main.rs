@@ -24,7 +24,8 @@ environment:
   HONDANA_LISTEN    address to serve on (default 127.0.0.1:4600)
   HONDANA_PASSWORD  required to listen on anything but this machine
   HONDANA_AGENT     agent CLI that explains pages (default claude)
-  HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)";
+  HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)
+  HONDANA_SUWAYOMI  address of a Suwayomi-Server, for manga from online sources";
 
 fn data_dir() -> PathBuf {
     std::env::var_os("HONDANA_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from)
