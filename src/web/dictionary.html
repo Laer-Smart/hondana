@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1e24">
+<title>Dictionary - hondana</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="dictionary.css">
+<header><a href=".">Decks</a><span>Dictionary</span></header>
+<main>
+  <form id="form">
+    <textarea id="input" lang="ja" rows="2" maxlength="400" placeholder="Type or paste Japanese" aria-label="Japanese text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <button>Look up</button>
+  </form>
+  <p id="text" lang="ja"></p>
+  <div id="results" aria-live="polite"></div>
+</main>
+<script src="dictionary.js"></script>

@@ -1,0 +1,11 @@
+textarea{display:block;width:100%;margin-bottom:8px;padding:10px;font:inherit;font-size:18px;color:inherit;background:#1a1e24;border:1px solid #3a404a;border-radius:10px;resize:vertical}
+form button{width:100%}
+#text{font-size:26px;line-height:1.9;overflow-wrap:anywhere;white-space:pre-wrap}
+#text button{min-width:1.1em;padding:0;background:none;border:0;border-radius:4px}
+#text button.match{background:#2c4a75}
+section{padding:12px 14px;margin-bottom:10px;background:#1a1e24;border-radius:10px;overflow-wrap:anywhere;overflow-x:auto}
+section h2{margin:0;font-size:28px;font-weight:500}
+section p{margin:4px 0}
+section ol,section ul{padding-left:20px}
+section small{color:#9aa3ad}
+.tag{display:inline-block;margin-right:6px;padding:0 8px;border:1px solid #3a404a;border-radius:8px}

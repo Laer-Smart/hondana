@@ -7,13 +7,15 @@ mod store;
 mod web;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "usage:
   hondana serve                          start the web app
   hondana import manatan <url>           copy cards, media and schedule from a running Manatan
+  hondana import dictionary [--first] <zip>...
+                                         add or update Yomitan dictionaries
 
 environment:
   HONDANA_DATA      data folder (default ./data)
@@ -48,6 +50,27 @@ async fn main() -> Result<()> {
                 "{} cards in {} decks, {} media files copied, {} missing",
                 summary.cards, summary.decks, summary.media, summary.missing
             );
+            Ok(())
+        }
+        ["import", "dictionary", rest @ ..] if !rest.is_empty() => {
+            let first = rest[0] == "--first";
+            let zips = &rest[usize::from(first)..];
+            if zips.is_empty() {
+                bail!("name at least one zip file");
+            }
+            // Each --first import goes to the top, so go backwards to keep the order given.
+            let mut zips = zips.to_vec();
+            if first {
+                zips.reverse();
+            }
+            for zip in zips {
+                let summary = dictionary::import(&data_dir(), Path::new(zip), first)
+                    .with_context(|| format!("importing {zip}"))?;
+                println!(
+                    "{}: {} terms, {} frequencies, {} rows skipped",
+                    summary.title, summary.terms, summary.frequencies, summary.skipped
+                );
+            }
             Ok(())
         }
         _ => {
