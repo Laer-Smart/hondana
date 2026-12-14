@@ -1,0 +1,20 @@
+# CLAUDE.md
+
+hondana is a public, self-hosted replacement for the Manatan reader, written in Rust.
+
+## Public repository
+Never commit personal data: no real cards, book or manga pages, addresses of real servers,
+tokens, or anything from a user's data folder. Test data is made up.
+
+Do not copy code or assets from Manatan's closed server. Its public repository is MIT licensed;
+keep its notice with anything taken from it.
+
+## Commands
+- `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
+- On an 8 GB machine, add `-j 2`.
+
+## Layout
+- `src/store.rs` SQLite storage, review queue, FSRS scheduling
+- `src/render.rs` card fields to sanitised HTML. Imported content is untrusted
+- `src/manatan.rs` import through Manatan's local API, read only
+- `src/web.rs`, `src/web/` HTTP server and the page, embedded in the binary

@@ -1,0 +1,21 @@
+[package]
+name = "hondana"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Self-hosted reading and flashcards for learning Japanese"
+repository = "https://github.com/Laer-Smart/hondana"
+
+[dependencies]
+ammonia = "4.2.6"
+anyhow = "1.0.105"
+axum = "0.8.9"
+base64 = "0.23.1"
+chrono = "0.4.46"
+regex = "1.13.2"
+rs-fsrs = "1.2.1"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "net"] }
+ureq = { version = "3.6.0", features = ["json"] }

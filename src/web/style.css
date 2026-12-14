@@ -1,0 +1,21 @@
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#111418;color:#e8eaed;font:16px/1.6 -apple-system,system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+a{color:#8ab4f8;text-decoration:none}
+header{display:flex;gap:16px;padding:12px 16px;background:#1a1e24;border-bottom:1px solid #2a2f37}
+main{max-width:640px;margin:0 auto;padding:16px}
+.deck{display:block;padding:14px;margin-bottom:10px;background:#1a1e24;border-radius:10px;color:inherit}
+.deck span{display:block;font-size:13px;color:#9aa3ad}
+article{text-align:center;overflow-wrap:anywhere}
+article img{max-width:100%;height:auto;border-radius:8px}
+article audio{width:100%;max-width:320px;margin:6px 0}
+article ul,article ol{text-align:left}
+.term{font-size:40px;margin:24px 0}
+.reading{font-size:28px}
+.sentence{font-size:20px;margin-top:16px}
+.translation,.definition{color:#c3c7cf}
+rt{font-size:.5em;color:#9aa3ad}
+button{font:inherit;color:inherit;background:#232830;border:1px solid #3a404a;border-radius:10px;padding:12px;cursor:pointer}
+.show{display:block;width:100%;margin-top:24px}
+.answers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;position:sticky;bottom:0;padding:12px 0;background:#111418}
+.answers small{display:block;color:#9aa3ad}
