@@ -18,6 +18,9 @@ through the API or MCP.
 Commit and push often. Before every push, review the diff for personal data, secrets and security
 holes; this includes work handed back by other agents.
 
+Commit subjects become the release notes: write them for users, as `Area: what changed`
+(for example `Flashcards: add an undo button`). `CI:`, `Docs:` and `CLAUDE.md:` commits are left out.
+
 ## Commands
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
 - On an 8 GB machine, add `-j 2`.
