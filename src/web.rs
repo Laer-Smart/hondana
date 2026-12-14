@@ -20,15 +20,17 @@ use serde_json::json;
 use crate::render;
 use crate::store::{Store, answered};
 
-struct App {
-    store: Mutex<Store>,
-    media: PathBuf,
+pub(crate) struct App {
+    pub(crate) store: Mutex<Store>,
+    #[allow(dead_code)] // for the dictionary and library modules
+    pub(crate) data: PathBuf,
+    pub(crate) media: PathBuf,
     password: Option<String>,
 }
 
-type Shared = Arc<App>;
+pub(crate) type Shared = Arc<App>;
 
-struct Failure(anyhow::Error);
+pub(crate) struct Failure(anyhow::Error);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
@@ -211,6 +213,7 @@ fn text(kind: &'static str, body: &'static str) -> Response {
 pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -> Result<()> {
     let app = Arc::new(App {
         store: Mutex::new(Store::open(&dir)?),
+        data: dir.clone(),
         media: dir.join("media"),
         password,
     });
@@ -231,6 +234,9 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
         .route("/api/decks/{id}/next", get(next_card))
         .route("/api/cards/{id}/review", post(review))
         .route("/media/{name}", get(media))
+        .merge(crate::cards_api::router())
+        .merge(crate::dictionary::router())
+        .merge(crate::library::router())
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(listen).await?;

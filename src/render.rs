@@ -123,7 +123,11 @@ mod tests {
     #[test]
     fn media_is_served_from_the_media_folder() {
         assert!(clean("<img src=\"a.avif\">").contains("src=\"media/a.avif\""));
-        assert!(clean("[sound:b.webm]").contains("<audio controls src=\"media/b.webm\">"));
+        let sound = clean("[sound:b.webm]");
+        assert!(
+            sound.contains("<audio controls=\"\" src=\"media/b.webm\">"),
+            "{sound}"
+        );
         assert!(!clean("[sound:\"><script>]").contains("<script>"));
         assert!(!is_media_name("../secret") && !is_media_name(".env"));
     }
