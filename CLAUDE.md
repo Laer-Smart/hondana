@@ -31,4 +31,5 @@ Commit subjects become the release notes: write them for users, as `Area: what c
 - `src/ai/` agent page explanation, photo cards, speech, MCP server. Pictures and agent output are untrusted
 - `src/manatan.rs` import through Manatan's local API, read only
 - `src/web.rs`, `src/web/` HTTP server and the pages, embedded in the binary
+- `src/read.rs`, `docs/reader.md` the word-tapping reader: design and API
 - `src/library.rs`, `src/library/` manga library and reader: local files and Suwayomi-Server

@@ -1,0 +1,72 @@
+# The reader: "clear the page"
+
+What if Notion made a manga reader for Japanese learners? A calm page, nothing you don't need,
+and every word on the manga itself is a thing you can touch.
+
+## The idea
+- **Ink on the page.** Words sit under a thin highlighter mark where they are printed: blue is
+  new to you, yellow is being learned, known words have none. The page gets cleaner as you
+  learn. Clearing it is the reward.
+- **Peek, don't leave.** Tap a word and a small card opens at once (a bottom sheet on a phone, a
+  side panel on a wide screen): reading, meaning, the sentence, a voice. No loading: the whole
+  page is analysed before you get to it, and the next pages are prepared ahead.
+- **Guess first.** Reading and meaning start covered; a tap uncovers them. It can be turned off.
+- **One thumb.** "Know it" or "Save". Saving makes a card with the sentence and the bubble
+  cut from the page.
+- **Endings that pull you on.** A chapter closes as a page of notes: the words you collected,
+  how much of the chapter you understood, a 30-second review of those words, your streak, and
+  the next chapter.
+- **Honest.** No fake urgency, no points for their own sake. What it counts is pages read and
+  words learned.
+
+## Look
+Like a Notion page: white paper, warm black ink (#37352f), soft grey panels, hairline borders,
+6px corners, large titles, properties under titles, tags in soft colours, a command menu
+(⌘K / Ctrl+K, and a search button on phones), dark mode that follows the system. Line icons as
+inline SVG, no emoji. The tokens are in `src/web/tokens.css`; use them, don't invent colours.
+
+## API
+JSON. `m`, `c`, `p` are the library's manga key, chapter id and page number. Every POST needs
+`content-type: application/json` and is refused when the browser marks it cross-site. Boxes are
+`[x, y, width, height]` as fractions of the page.
+
+`GET /api/read/page?m=&c=&p=`
+```
+{ "state": "ready" | "unavailable",     // unavailable: no OCR set up, or it failed
+  "bubbles": [ { "box": [..], "vertical": true, "text": "懐かしいー",
+      "tokens": [ { "text": "懐かしい",   // tokens cover `text` in order, without newlines
+                    "term": "懐かしい",   // dictionary form, or null
+                    "reading": "なつかしい" | null,
+                    "gloss": "nostalgic" | null,
+                    "status": "new" | "learning" | "known" | "ignored" | null,  // null: not a word to learn
+                    "boxes": [[..]] } ] } ],
+  "words": { "total": 0, "known": 0, "learning": 0, "new": 0 } }   // distinct words to learn
+```
+`bubbles` are in reading order (right to left, top to bottom).
+
+`POST /api/read/word` `{term, reading, status: "known"|"learning"|"ignored"|"new"}` → `{term, status}`
+
+`POST /api/read/collect` `{m, c, p, bubble, token}` (indexes into the page answer) →
+`{status: "learning", existed: bool}`. The server builds the card from what it analysed; the
+browser never sends card content.
+
+`GET /api/read/audio?m=&c=&p=&bubble=[&token=]` → audio, or 404 when no voice engine is set up
+(the page then uses the browser's own Japanese voice).
+
+`POST /api/read/seen` `{m, c, p, title, chapter}` → 204. Records that a page was read.
+
+`GET /api/read/recap?m=&c=` →
+`{pages, understood: 0..100 | null, collected: [{term, reading, gloss, status}], marked_known: 0}`
+
+`GET /api/read/stats` →
+`{today: {pages, collected, known}, streak, days: [{date, pages, collected}],   // last 14, oldest first
+  totals: {known, learning}, recent: [{m, c, p, title, chapter, at}]}`     // one per manga, newest first
+
+The full dictionary entry for the peek card's "more" is the existing
+`GET /api/popup-dictionary/lookup?text=&index=&language=japanese`.
+
+## Pages
+- `/` home: continue reading (covers), today and streak, review due, a 14-day strip.
+- `/library` the shelf, and a manga as a Notion page: cover, title, properties (chapters, unread,
+  progress), chapters as a table.
+- `/read?m=&c=` the reader. Manga pages link here.

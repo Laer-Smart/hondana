@@ -3,6 +3,7 @@ mod cards_api;
 mod dictionary;
 mod library;
 mod manatan;
+mod read;
 mod render;
 mod store;
 mod web;

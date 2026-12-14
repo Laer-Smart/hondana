@@ -1,0 +1,22 @@
+/* Shared by every page. Light paper by default, dark when the system asks. */
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff; --panel: #f7f6f3; --hover: rgba(55, 53, 47, .07); --line: rgba(55, 53, 47, .12);
+  --ink: #37352f; --soft: #787774; --faint: #a5a29a; --accent: #2383e2;
+  --blue-bg: #d3e5ef; --blue-ink: #183347; --blue-mark: rgba(35, 131, 226, .45);
+  --yellow-bg: #fdecc8; --yellow-ink: #402c1b; --yellow-mark: rgba(233, 168, 0, .55);
+  --green-bg: #dbeddb; --green-ink: #1c3829; --red-bg: #ffe2dd; --red-ink: #5d1715;
+  --grey-bg: #e3e2e0; --grey-ink: #32302c;
+  --radius: 6px; --shadow: 0 0 0 1px rgba(15, 15, 15, .05), 0 3px 6px rgba(15, 15, 15, .1), 0 9px 24px rgba(15, 15, 15, .2);
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, "Hiragino Sans", "Noto Sans JP", Arial, sans-serif;
+  --serif-ja: "Hiragino Mincho ProN", "Noto Serif JP", serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #191919; --panel: #252525; --hover: rgba(255, 255, 255, .06); --line: rgba(255, 255, 255, .1);
+    --ink: rgba(255, 255, 255, .87); --soft: #9b9b9b; --faint: #6b6b6b; --accent: #529cca;
+    --blue-bg: #28456c; --blue-ink: #dbe9f5; --yellow-bg: #564328; --yellow-ink: #f7e6c4;
+    --green-bg: #2b593f; --green-ink: #dcefe3; --red-bg: #6e3630; --red-ink: #fbe0dd;
+    --grey-bg: #373737; --grey-ink: #e3e3e3;
+  }
+}

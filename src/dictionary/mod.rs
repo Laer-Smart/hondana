@@ -121,5 +121,29 @@ pub fn router() -> Router<Shared> {
         .route("/api/popup-dictionary/lookup", get(lookup_handler))
 }
 
+/// One piece of a text cut into words.
+#[allow(dead_code)]
+pub struct Token {
+    /// As written.
+    pub text: String,
+    /// The dictionary form, when the dictionary knows the word.
+    pub term: Option<String>,
+    pub reading: Option<String>,
+    /// A few English words for it.
+    pub gloss: Option<String>,
+}
+
+/// Cuts Japanese text into words, longest match first. A placeholder that returns the text
+/// whole until the real one is written.
+#[allow(dead_code)]
+pub fn segment(_data: &Path, text: &str) -> Result<Vec<Token>> {
+    Ok(vec![Token {
+        text: text.to_owned(),
+        term: None,
+        reading: None,
+        gloss: None,
+    }])
+}
+
 #[cfg(test)]
 mod tests;

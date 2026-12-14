@@ -131,6 +131,22 @@ pub(crate) fn page_image(
     picture(bytes)
 }
 
+/// A page's picture by key, for code outside the library. It asks the same sources the library
+/// does, and blocks.
+#[allow(dead_code)]
+pub(crate) fn picture_of(
+    data: &std::path::Path,
+    key: &str,
+    chapter: &str,
+    page: usize,
+) -> Result<(&'static str, Vec<u8>)> {
+    let env = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+    let source = env("HONDANA_SUWAYOMI").and_then(|url| Suwayomi::new(&url));
+    let manatan = env("HONDANA_MANATAN").and_then(|url| Manatan::new(&url));
+    let key = Key::parse(key)?;
+    page_image(data, source.as_ref(), manatan.as_ref(), &key, chapter, page)
+}
+
 /// Only what looks like a raster picture is passed on, whatever its name or sender says.
 fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let kind = match bytes.as_slice() {
