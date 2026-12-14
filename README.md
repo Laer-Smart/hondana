@@ -4,10 +4,23 @@ A self-hosted app for learning Japanese by reading. No account, no hosted servic
 cards and review history stay on your own machine.
 
 The goal is to replace [Manatan](https://github.com/KolbyML/Manatan) for daily use, as a web app
-that works well on a phone. There are no desktop or mobile apps, and none are planned.
+that works well on a phone.
 hondana is a separate project and is not affiliated with Manatan.
 
 **Early days.** Today it imports flashcards and lets you review them. It does not read books yet.
+
+## What hondana is not
+
+- **Not an iOS or Android app.** There is nothing in the App Store or on Google Play, no APK or
+  IPA, and none is planned. On a phone you open hondana in the browser.
+- **Not a desktop app.** The Linux, macOS and Windows downloads are the server. You use it in a
+  browser.
+- **Not a browser extension.**
+- **Not a hosted service.** There is no hondana account or cloud. You run it yourself.
+- **Not a source of books, manga or video.** hondana ships with no content. You bring your own,
+  and are responsible for what you connect it to.
+- **Not a full copy of Manatan.** A feature is built when daily reading and study need it, not
+  because Manatan has it.
 
 ## Releases
 
