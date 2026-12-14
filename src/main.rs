@@ -1,3 +1,4 @@
+mod ai;
 mod cards_api;
 mod dictionary;
 mod library;
@@ -16,11 +17,14 @@ const USAGE: &str = "usage:
   hondana import manatan <url>           copy cards, media and schedule from a running Manatan
   hondana import dictionary [--first] <zip>...
                                          add or update Yomitan dictionaries
+  hondana mcp                            let an AI agent use hondana (MCP over stdio)
 
 environment:
   HONDANA_DATA      data folder (default ./data)
   HONDANA_LISTEN    address to serve on (default 127.0.0.1:4600)
-  HONDANA_PASSWORD  required to listen on anything but this machine";
+  HONDANA_PASSWORD  required to listen on anything but this machine
+  HONDANA_AGENT     agent CLI that explains pages (default claude)
+  HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)";
 
 fn data_dir() -> PathBuf {
     std::env::var_os("HONDANA_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from)
@@ -44,6 +48,7 @@ async fn main() -> Result<()> {
             }
             web::serve(data_dir(), listen, password).await
         }
+        ["mcp"] => ai::mcp::serve(&data_dir()),
         ["import", "manatan", url] => {
             let summary = manatan::import(&data_dir(), url)?;
             println!(

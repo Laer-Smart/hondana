@@ -28,5 +28,6 @@ Commit subjects become the release notes: write them for users, as `Area: what c
 ## Layout
 - `src/store.rs` SQLite storage, review queue, FSRS scheduling
 - `src/render.rs` card fields to sanitised HTML. Imported content is untrusted
+- `src/ai/` agent page explanation, photo cards, speech, MCP server. Pictures and agent output are untrusted
 - `src/manatan.rs` import through Manatan's local API, read only
 - `src/web.rs`, `src/web/` HTTP server and the page, embedded in the binary

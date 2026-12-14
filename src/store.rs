@@ -146,6 +146,11 @@ impl Store {
         Ok(Self(db))
     }
 
+    /// For modules that need their own queries.
+    pub(crate) fn db(&self) -> &Connection {
+        &self.0
+    }
+
     /// Add a card, or update the one from the same source. A card already reviewed here
     /// keeps its own schedule.
     pub fn upsert(&self, card: &NewCard) -> Result<()> {
