@@ -21,6 +21,16 @@ schedule (the interval of each card stands in for its FSRS stability; past revie
 copied). Run it again to pick up new cards: cards you have reviewed in hondana keep their
 schedule.
 
+Dictionaries are Yomitan zips (format 3), with their frequency lists and tags:
+
+```
+cargo run --release -- import dictionary jmdict.zip frequencies.zip
+cargo run --release -- import dictionary --first names.zip      # show this one's entries first
+```
+
+Look words up at `/dictionary`. Importing a title again replaces it. Pitch accent, IPA, kanji
+dictionaries and pictures inside dictionaries are not supported yet.
+
 | Variable | Meaning | Default |
 |---|---|---|
 | `HONDANA_DATA` | Data folder | `./data` |
@@ -36,7 +46,8 @@ In the order needed to stop using Manatan:
 
 - [x] Import from Manatan, FSRS review with audio and pictures
 - [ ] Create cards: the card API that Manatan add-ons already use, so they work unchanged
-- [ ] Dictionaries (Yomitan format) with tap-to-look-up, and known-word status
+- [x] Dictionaries (Yomitan format) with tap-to-look-up
+- [ ] Known-word status
 - [ ] OCR, and photographing a printed page
 - [ ] Manga library and reader, with online sources through [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
 - [ ] Novels and anime, if they turn out to be needed
