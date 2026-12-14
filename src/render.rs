@@ -22,28 +22,28 @@ pub fn is_media_name(name: &str) -> bool {
 }
 
 fn clean(html: &str) -> String {
+    // Sound markers become elements first, so that everything goes through the sanitiser.
+    // Markup must never be edited after it: that can move text across an attribute's quotes.
+    let expanded = SOUND.replace_all(html, |c: &Captures| {
+        if is_media_name(&c[1]) {
+            format!("<audio controls src=\"media/{}\"></audio>", &c[1])
+        } else {
+            String::new()
+        }
+    });
     let mut builder = ammonia::Builder::default();
     builder
-        .add_tags(["ruby", "rt", "rp"])
-        .rm_tag_attributes("img", ["alt"])
+        .add_tags(["ruby", "rt", "rp", "audio"])
+        .add_tag_attributes("audio", ["controls", "src"])
         .generic_attributes(["lang"].into())
         .attribute_filter(|element, attribute, value| {
-            if element == "img" && attribute == "src" {
+            if matches!(element, "img" | "audio") && attribute == "src" {
                 let name = value.strip_prefix("media/").unwrap_or(value);
                 return is_media_name(name).then(|| Cow::Owned(format!("media/{name}")));
             }
             Some(Cow::Borrowed(value))
         });
-    let safe = builder.clean(html).to_string();
-    SOUND
-        .replace_all(&safe, |c: &Captures| {
-            if is_media_name(&c[1]) {
-                format!("<audio controls src=\"media/{}\"></audio>", &c[1])
-            } else {
-                String::new()
-            }
-        })
-        .into_owned()
+    builder.clean(&expanded).to_string()
 }
 
 /// `優[やさ]しい` into ruby markup.
@@ -126,6 +126,30 @@ mod tests {
         assert!(clean("[sound:b.webm]").contains("<audio controls src=\"media/b.webm\">"));
         assert!(!clean("[sound:\"><script>]").contains("<script>"));
         assert!(!is_media_name("../secret") && !is_media_name(".env"));
+    }
+
+    /// The result, parsed again, must have no event handler on any element.
+    fn has_handler(html: &str) -> bool {
+        let tags = Regex::new(r#"<[a-z]+(?:\s+[a-z-]+(?:="[^"]*")?)*\s*>"#).unwrap();
+        let names = Regex::new(r#"\s([a-z-]+)(?:="[^"]*")?"#).unwrap();
+        tags.find_iter(html).any(|t| {
+            names
+                .captures_iter(t.as_str())
+                .any(|c| c[1].starts_with("on"))
+        })
+    }
+
+    #[test]
+    fn sound_markers_cannot_break_out_of_an_attribute() {
+        for input in [
+            r#"<b lang="[sound:">]" onmouseover="alert(1)" </b>"#,
+            r#"<b lang="[sound:a.mp3]" onmouseover="x">y</b>"#,
+            r#"<img src="[sound:a.mp3]" onerror="alert(1)">"#,
+        ] {
+            let out = clean(input);
+            assert!(!has_handler(&out), "{out}");
+        }
+        assert!(!clean("<audio src=\"https://example.com/a.mp3\"></audio>").contains("example"));
     }
 
     #[test]
