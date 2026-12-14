@@ -259,6 +259,7 @@ pub fn run(
         .env("HONDANA_PROMPT", &prompt)
         .env("HONDANA_SCHEMA", &schema)
         .env_remove("HONDANA_PASSWORD")
+        .env_remove("HONDANA_SUWAYOMI")
         .stdin(Stdio::null())
         .stdout(File::create(&stdout)?)
         .stderr(File::create(&stderr)?);
