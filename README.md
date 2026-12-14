@@ -125,6 +125,9 @@ manga/A Single Volume.cbz
 `http://user:password@host:port`; its other login modes are not supported. The library, read
 marks and reading positions of these manga are kept in Suwayomi.
 
+While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
+you follow there. Chapters and progress stay in Manatan, and new manga are still added there.
+
 ## Roadmap
 
 In the order needed to stop using Manatan:

@@ -39,7 +39,7 @@ async function library(current) {
   if (shelf.suwayomi) parts.push(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
   if (shelf.manga.length) parts.push(el('div', { className: 'grid' }, ...shelf.manga.map(m => tile(m, m.unread || ''))));
   else parts.push(note('Nothing here yet. Put folders of pictures or CBZ files in manga/ in the data folder.'));
-  if (!shelf.suwayomi) parts.push(note('Set HONDANA_SUWAYOMI to a running Suwayomi-Server to add manga from online sources.'));
+  if (!shelf.suwayomi && !shelf.manatan) parts.push(note('Set HONDANA_SUWAYOMI to a running Suwayomi-Server to add manga from online sources.'));
   main.replaceChildren(...parts);
 }
 

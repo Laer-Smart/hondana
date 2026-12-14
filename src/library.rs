@@ -1,11 +1,12 @@
 //! Manga library and reader.
 //!
-//! Manga come from two places: folders and CBZ files under `manga/` in the data folder, and a
-//! Suwayomi-Server at `HONDANA_SUWAYOMI`. A manga is named by a key (`l:<folder>` or
-//! `s:<Suwayomi id>`), a chapter by a string (file name, or Suwayomi's source order) and a page
+//! Manga come from folders and CBZ files under `manga/` in the data folder, from a
+//! Suwayomi-Server at `HONDANA_SUWAYOMI` and from a Manatan at `HONDANA_MANATAN`. A manga is
+//! named by a key (`l:<folder>`, `s:<Suwayomi id>` or `m:<Manatan id>`), a chapter by a string (file name, or Suwayomi's source order) and a page
 //! by its number, so the browser never hands the server a path or an address.
 
 mod local;
+mod manatan;
 mod suwayomi;
 
 use std::path::PathBuf;
@@ -21,9 +22,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::web::Shared;
+use manatan::Manatan;
 use suwayomi::Suwayomi;
 
 type Source = Extension<Arc<Option<Suwayomi>>>;
+type Bridge = Extension<Arc<Option<Manatan>>>;
 
 /// What went wrong, in words that can be shown to the reader.
 pub(crate) struct Error(StatusCode, String);
@@ -54,6 +57,7 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 pub(crate) enum Key {
     Local(String),
     Suwayomi(i64),
+    Manatan(i64),
 }
 
 impl Key {
@@ -61,6 +65,13 @@ impl Key {
         match key.split_once(':') {
             Some(("l", name)) if local::is_name(name) => Ok(Self::Local(name.to_owned())),
             Some(("s", id)) => number(id).map(Self::Suwayomi),
+            // Manatan's ids do not fit in 32 bits.
+            Some(("m", id)) => id
+                .parse::<u64>()
+                .ok()
+                .and_then(|n| i64::try_from(n).ok())
+                .map(Self::Manatan)
+                .ok_or_else(Error::not_found),
             _ => Err(Error::not_found()),
         }
     }
@@ -82,6 +93,10 @@ fn need(source: &Option<Suwayomi>) -> Result<&Suwayomi> {
     })
 }
 
+fn bridge(manatan: &Option<Manatan>) -> Result<&Manatan> {
+    manatan.as_ref().ok_or_else(Error::not_found)
+}
+
 /// File and network work, kept off the request threads.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
@@ -95,6 +110,7 @@ async fn blocking<T: Send + 'static>(
 pub(crate) fn page_image(
     data: &std::path::Path,
     source: Option<&Suwayomi>,
+    manatan: Option<&Manatan>,
     key: &Key,
     chapter: &str,
     page: usize,
@@ -103,6 +119,11 @@ pub(crate) fn page_image(
         Key::Local(series) => local::page(data, series, chapter, page)?,
         Key::Suwayomi(id) => {
             source
+                .ok_or_else(Error::not_found)?
+                .page(*id, number(chapter)?, page)?
+        }
+        Key::Manatan(id) => {
+            manatan
                 .ok_or_else(Error::not_found)?
                 .page(*id, number(chapter)?, page)?
         }
@@ -228,7 +249,11 @@ fn opened(manga: Manga, chapter: &str, pages: usize) -> Result<Opened> {
     })
 }
 
-async fn shelf(State(app): State<Shared>, Extension(source): Source) -> Result<Response> {
+async fn shelf(
+    State(app): State<Shared>,
+    Extension(source): Source,
+    Extension(manatan): Bridge,
+) -> Result<Response> {
     blocking(move || {
         let mut manga = local::library(&app.data)?;
         let mut error = None;
@@ -238,10 +263,17 @@ async fn shelf(State(app): State<Shared>, Extension(source): Source) -> Result<R
                 Err(e) => error = Some(e.1),
             }
         }
-        Ok(
-            Json(json!({ "suwayomi": source.is_some(), "error": error, "manga": manga }))
-                .into_response(),
-        )
+        if let Some(manatan) = manatan.as_ref() {
+            match manatan.library() {
+                Ok(followed) => manga.extend(followed),
+                Err(e) => error = Some(e.1),
+            }
+        }
+        Ok(Json(json!({
+            "suwayomi": source.is_some(), "manatan": manatan.is_some(),
+            "error": error, "manga": manga
+        }))
+        .into_response())
     })
     .await
 }
@@ -281,12 +313,14 @@ struct Show {
 async fn manga(
     State(app): State<Shared>,
     Extension(source): Source,
+    Extension(manatan): Bridge,
     Json(show): Json<Show>,
 ) -> Result<Response> {
     blocking(move || {
         let manga = match Key::parse(&show.key)? {
             Key::Local(series) => local::manga(&app.data, &series)?,
             Key::Suwayomi(id) => need(&source)?.manga(id, show.refresh)?,
+            Key::Manatan(id) => bridge(&manatan)?.manga(id, show.refresh)?,
         };
         Ok(Json(manga).into_response())
     })
@@ -319,6 +353,7 @@ struct Open {
 async fn open(
     State(app): State<Shared>,
     Extension(source): Source,
+    Extension(manatan): Bridge,
     Json(open): Json<Open>,
 ) -> Result<Response> {
     blocking(move || {
@@ -331,6 +366,11 @@ async fn open(
                 let source = need(&source)?;
                 let pages = source.page_count(id, number(&open.chapter)?)?;
                 opened(source.manga(id, false)?, &open.chapter, pages)?
+            }
+            Key::Manatan(id) => {
+                let manatan = bridge(&manatan)?;
+                let pages = manatan.page_count(id, number(&open.chapter)?)?;
+                opened(manatan.manga(id, false)?, &open.chapter, pages)?
             }
         };
         Ok(Json(chapter).into_response())
@@ -349,6 +389,7 @@ struct Progress {
 async fn progress(
     State(app): State<Shared>,
     Extension(source): Source,
+    Extension(manatan): Bridge,
     Json(at): Json<Progress>,
 ) -> Result<Response> {
     blocking(move || {
@@ -358,6 +399,9 @@ async fn progress(
             }
             Key::Suwayomi(id) => {
                 need(&source)?.save(id, number(&at.chapter)?, at.page, at.read)?;
+            }
+            Key::Manatan(id) => {
+                bridge(&manatan)?.save(id, number(&at.chapter)?, at.page, at.read)?;
             }
         }
         Ok(StatusCode::NO_CONTENT.into_response())
@@ -373,12 +417,14 @@ struct Cover {
 async fn cover(
     State(app): State<Shared>,
     Extension(source): Source,
+    Extension(manatan): Bridge,
     Query(cover): Query<Cover>,
 ) -> Result<Response> {
     blocking(move || {
         let bytes = match Key::parse(&cover.m)? {
             Key::Local(series) => local::cover(&app.data, &series)?,
             Key::Suwayomi(id) => need(&source)?.cover(id)?,
+            Key::Manatan(id) => bridge(&manatan)?.cover(id)?,
         };
         picture(bytes).map(image_response)
     })
@@ -395,11 +441,13 @@ struct Page {
 async fn page(
     State(app): State<Shared>,
     Extension(source): Source,
+    Extension(manatan): Bridge,
     Query(page): Query<Page>,
 ) -> Result<Response> {
     blocking(move || {
         let key = Key::parse(&page.m)?;
-        page_image(&app.data, source.as_ref().as_ref(), &key, &page.c, page.p).map(image_response)
+        let (source, manatan) = (source.as_ref().as_ref(), manatan.as_ref().as_ref());
+        page_image(&app.data, source, manatan, &key, &page.c, page.p).map(image_response)
     })
     .await
 }
@@ -418,7 +466,7 @@ fn file(kind: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
-fn routes(source: Option<Suwayomi>) -> Router<Shared> {
+fn routes(source: Option<Suwayomi>, manatan: Option<Manatan>) -> Router<Shared> {
     Router::new()
         .route(
             "/library",
@@ -443,6 +491,7 @@ fn routes(source: Option<Suwayomi>) -> Router<Shared> {
         .route("/api/library/page", get(page))
         .route_layer(middleware::from_fn(same_site))
         .layer(Extension(Arc::new(source)))
+        .layer(Extension(Arc::new(manatan)))
 }
 
 pub fn router() -> Router<Shared> {
@@ -458,7 +507,11 @@ pub fn router() -> Router<Shared> {
             }
             source
         });
-    routes(source)
+    let manatan = std::env::var("HONDANA_MANATAN")
+        .ok()
+        .filter(|url| !url.is_empty())
+        .and_then(|url| Manatan::new(&url));
+    routes(source, manatan)
 }
 
 /// Where local manga are kept.
@@ -477,8 +530,12 @@ mod tests {
             Key::parse("l:つくりもの").ok(),
             Some(Key::Local("つくりもの".into()))
         );
+        assert_eq!(
+            Key::parse("m:2500725483092263").ok(),
+            Some(Key::Manatan(2_500_725_483_092_263))
+        );
         for bad in [
-            "", "12", "s:", "s:-1", "s:1/2", "l:", "l:..", "l:a/b", "l:.x",
+            "m:-1", "m:1/2", "", "12", "s:", "s:-1", "s:1/2", "l:", "l:..", "l:a/b", "l:.x",
         ] {
             assert!(Key::parse(bad).is_err(), "{bad}");
         }
