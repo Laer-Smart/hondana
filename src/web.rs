@@ -230,6 +230,19 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
             "/style.css",
             get(|| async { text("text/css", include_str!("web/style.css")) }),
         )
+        .route(
+            "/icon.svg",
+            get(|| async { text("image/svg+xml", include_str!("web/icon.svg")) }),
+        )
+        .route(
+            "/touch-icon.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    include_bytes!("web/touch-icon.png").as_slice(),
+                )
+            }),
+        )
         .route("/api/decks", get(decks))
         .route("/api/decks/{id}/next", get(next_card))
         .route("/api/cards/{id}/review", post(review))

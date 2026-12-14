@@ -1,4 +1,6 @@
-# hondana
+# <img src="src/web/icon.svg" width="44" alt=""> hondana
+
+<img src="docs/banner.svg" alt="A surprised girl with glasses in a long aisle of manga shelves">
 
 A self-hosted app for learning Japanese by reading. No account, no hosted service: your books,
 cards and review history stay on your own machine.
