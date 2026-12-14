@@ -20,3 +20,18 @@ jobs:
           name: hondana-linux-x86_64
           path: target/release/hondana
           retention-days: 14
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+        env:
+          HONDANA_PASSWORD: test
+      - name: Start it and check the password is asked for
+        env:
+          HONDANA_PASSWORD: test
+        run: |
+          docker compose up -d
+          sleep 5
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4600/api/decks)" = 401
+          curl -sf -u any:test http://127.0.0.1:4600/api/decks

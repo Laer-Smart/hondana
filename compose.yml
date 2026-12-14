@@ -1,0 +1,17 @@
+# HONDANA_PASSWORD=something-long docker compose up -d
+services:
+  hondana:
+    build: .
+    restart: unless-stopped
+    environment:
+      HONDANA_PASSWORD: ${HONDANA_PASSWORD:?set a password}
+    ports:
+      # Reachable from this machine only. Put HTTPS in front before opening it further.
+      - "127.0.0.1:4600:4600"
+    volumes:
+      - data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  data:

@@ -9,7 +9,21 @@ hondana is a separate project and is not affiliated with Manatan.
 
 **Early days.** Today it imports flashcards and lets you review them. It does not read books yet.
 
-## Use
+## Docker
+
+```
+HONDANA_PASSWORD=something-long docker compose up -d --build   # http://127.0.0.1:4600
+```
+
+Sign in with any user name and that password. Cards are kept in the `data` volume. To import
+from a Manatan running on the same computer (on Linux it has to listen on the Docker network
+too, not only on 127.0.0.1):
+
+```
+docker compose run --rm hondana import manatan http://host.docker.internal:4567
+```
+
+## From source
 
 ```
 cargo run --release -- import manatan http://127.0.0.1:4567   # copy cards from a running Manatan
