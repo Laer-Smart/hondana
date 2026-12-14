@@ -20,4 +20,5 @@ keep its notice with anything taken from it.
 - `src/store.rs` SQLite storage, review queue, FSRS scheduling
 - `src/render.rs` card fields to sanitised HTML. Imported content is untrusted
 - `src/manatan.rs` import through Manatan's local API, read only
-- `src/web.rs`, `src/web/` HTTP server and the page, embedded in the binary
+- `src/web.rs`, `src/web/` HTTP server and the pages, embedded in the binary
+- `src/library.rs`, `src/library/` manga library and reader: local files and Suwayomi-Server

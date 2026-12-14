@@ -18,7 +18,8 @@ const USAGE: &str = "usage:
 environment:
   HONDANA_DATA      data folder (default ./data)
   HONDANA_LISTEN    address to serve on (default 127.0.0.1:4600)
-  HONDANA_PASSWORD  required to listen on anything but this machine";
+  HONDANA_PASSWORD  required to listen on anything but this machine
+  HONDANA_SUWAYOMI  address of a Suwayomi-Server, for manga from online sources";
 
 fn data_dir() -> PathBuf {
     std::env::var_os("HONDANA_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from)
