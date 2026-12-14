@@ -12,7 +12,9 @@ anyhow = "1.0.105"
 axum = "0.8.9"
 base64 = "0.23.1"
 chrono = "0.4.46"
+libc = "0.2"
 regex = "1.13.2"
+ring = "0.17"
 rs-fsrs = "1.2.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
