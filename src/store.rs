@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS reviews (
     state_before INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS cards_front ON cards (json_extract(fields, '$[0][1]'));
+CREATE TABLE IF NOT EXISTS word_status (
+    language TEXT NOT NULL,
+    word TEXT NOT NULL,
+    reading TEXT NOT NULL,
+    state TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (language, word)
+);
 ";
 
 pub type Fields = Vec<(String, String)>;
@@ -83,6 +92,36 @@ pub struct Stored {
     pub fields: Fields,
     pub tags: Vec<String>,
     pub schedule: Schedule,
+}
+
+/// A card as the card API lists it. `front` is the value of its first field.
+pub struct Listed {
+    pub id: i64,
+    pub deck_id: i64,
+    pub deck: String,
+    pub front: String,
+    pub tags: Vec<String>,
+    pub suspended: bool,
+    pub schedule: Schedule,
+}
+
+#[derive(Default)]
+pub struct Search<'a> {
+    pub deck: Option<i64>,
+    /// Part of the front. Cards whose front is exactly this come first.
+    pub front: &'a str,
+    /// Only cards that have a field with this name.
+    pub with_field: Option<&'a str>,
+    pub suspended: bool,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// What is known about one word: the status set by hand, and the cards that have it in front.
+pub struct WordCards {
+    pub set: Option<String>,
+    pub cards: i64,
+    pub mature: i64,
 }
 
 pub struct Store(Connection);
@@ -294,6 +333,185 @@ impl Store {
             params![id, rating as u8, before.state, now.timestamp()],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+}
+
+/// What the card API needs.
+impl Store {
+    pub fn deck_names(&self) -> Result<Vec<(i64, String)>> {
+        let mut query = self.0.prepare("SELECT id, name FROM decks ORDER BY id")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The deck with this name, whatever its letter case, made if there is none.
+    pub fn add_deck(&self, name: &str) -> Result<(i64, String)> {
+        let lower = name.to_lowercase();
+        if let Some(deck) = self
+            .deck_names()?
+            .into_iter()
+            .find(|(_, n)| n.to_lowercase() == lower)
+        {
+            return Ok(deck);
+        }
+        self.0
+            .execute("INSERT INTO decks (name) VALUES (?1)", [name])?;
+        Ok((self.0.last_insert_rowid(), name.to_owned()))
+    }
+
+    /// Delete a deck with its cards and their review history. False if there is no such deck.
+    pub fn delete_deck(&mut self, id: i64) -> Result<bool> {
+        let tx = self.0.transaction()?;
+        tx.execute(
+            "DELETE FROM reviews WHERE card_id IN (SELECT id FROM cards WHERE deck_id = ?1)",
+            [id],
+        )?;
+        tx.execute("DELETE FROM cards WHERE deck_id = ?1", [id])?;
+        let found = tx.execute("DELETE FROM decks WHERE id = ?1", [id])? > 0;
+        tx.commit()?;
+        Ok(found)
+    }
+
+    /// A new card made here. None if there is no such deck.
+    pub fn add_card(
+        &self,
+        deck: i64,
+        fields: &Fields,
+        tags: &[String],
+        suspended: bool,
+    ) -> Result<Option<i64>> {
+        let added = self.0.execute(
+            "INSERT INTO cards (deck_id, fields, tags, suspended)
+             SELECT id, ?2, ?3, ?4 FROM decks WHERE id = ?1",
+            params![
+                deck,
+                serde_json::to_string(fields)?,
+                serde_json::to_string(tags)?,
+                suspended
+            ],
+        )?;
+        Ok((added > 0).then(|| self.0.last_insert_rowid()))
+    }
+
+    pub fn search(&self, search: &Search) -> Result<Vec<Listed>> {
+        let mut query = self.0.prepare(
+            "SELECT c.id, c.deck_id, d.name,
+                    COALESCE(json_extract(c.fields, '$[0][1]'), ''), c.tags, c.suspended,
+                    c.state, c.due, c.stability, c.difficulty, c.elapsed_days, c.scheduled_days,
+                    c.reps, c.lapses, c.last_review
+             FROM cards c JOIN decks d ON d.id = c.deck_id
+             WHERE (?1 IS NULL OR c.deck_id = ?1)
+               AND (?2 = '' OR instr(json_extract(c.fields, '$[0][1]'), ?2) > 0)
+               AND (?3 IS NULL OR EXISTS
+                    (SELECT 1 FROM json_each(c.fields) f WHERE json_extract(f.value, '$[0]') = ?3))
+               AND (?4 OR c.suspended = 0)
+             ORDER BY json_extract(c.fields, '$[0][1]') IS NOT ?2, c.id
+             LIMIT ?5 OFFSET ?6",
+        )?;
+        let rows = query.query_map(
+            params![
+                search.deck,
+                search.front,
+                search.with_field,
+                search.suspended,
+                search.limit,
+                search.offset
+            ],
+            |r| {
+                let tags: String = r.get(4)?;
+                Ok(Listed {
+                    id: r.get(0)?,
+                    deck_id: r.get(1)?,
+                    deck: r.get(2)?,
+                    front: r.get(3)?,
+                    tags: serde_json::from_str(&tags).unwrap_or_default(),
+                    suspended: r.get(5)?,
+                    schedule: Schedule {
+                        state: r.get(6)?,
+                        due: r.get(7)?,
+                        stability: r.get(8)?,
+                        difficulty: r.get(9)?,
+                        elapsed_days: r.get(10)?,
+                        scheduled_days: r.get(11)?,
+                        reps: r.get(12)?,
+                        lapses: r.get(13)?,
+                        last_review: r.get(14)?,
+                    },
+                })
+            },
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn note(&self, id: i64) -> Result<Option<(Fields, Vec<String>)>> {
+        let row: Option<(String, String)> = self
+            .0
+            .query_row("SELECT fields, tags FROM cards WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        row.map(|(fields, tags)| Ok((serde_json::from_str(&fields)?, serde_json::from_str(&tags)?)))
+            .transpose()
+    }
+
+    /// Change a card's text. Its schedule stays.
+    pub fn set_note(&self, id: i64, fields: &Fields, tags: &[String]) -> Result<()> {
+        self.0.execute(
+            "UPDATE cards SET fields = ?2, tags = ?3 WHERE id = ?1",
+            params![
+                id,
+                serde_json::to_string(fields)?,
+                serde_json::to_string(tags)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// `front` is the word as a card field holds it. A card is mature when it is in review
+    /// with a stability of at least `mature_days`.
+    pub fn word_cards(
+        &self,
+        language: &str,
+        word: &str,
+        front: &str,
+        mature_days: f64,
+    ) -> Result<WordCards> {
+        let set = self
+            .0
+            .prepare_cached("SELECT state FROM word_status WHERE language = ?1 AND word = ?2")?
+            .query_row([language, word], |r| r.get(0))
+            .optional()?;
+        let (cards, mature) = self
+            .0
+            .prepare_cached(
+                "SELECT COUNT(*), COALESCE(SUM(state = 2 AND stability >= ?2), 0)
+                 FROM cards WHERE json_extract(fields, '$[0][1]') = ?1",
+            )?
+            .query_row(params![front, mature_days], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(WordCards { set, cards, mature })
+    }
+
+    /// Set a word's status by hand, or with None take it back.
+    pub fn set_word(
+        &self,
+        language: &str,
+        word: &str,
+        reading: &str,
+        state: Option<&str>,
+    ) -> Result<()> {
+        match state {
+            Some(state) => self.0.execute(
+                "INSERT INTO word_status (language, word, reading, state, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (language, word) DO UPDATE SET reading = ?3, state = ?4, at = ?5",
+                params![language, word, reading, state, Utc::now().timestamp()],
+            )?,
+            None => self.0.execute(
+                "DELETE FROM word_status WHERE language = ?1 AND word = ?2",
+                [language, word],
+            )?,
+        };
         Ok(())
     }
 }
