@@ -133,7 +133,6 @@ pub(crate) fn page_image(
 
 /// A page's picture by key, for code outside the library. It asks the same sources the library
 /// does, and blocks.
-#[allow(dead_code)]
 pub(crate) fn picture_of(
     data: &std::path::Path,
     key: &str,

@@ -5,10 +5,10 @@
 //! opening `paperback#<id>`, or from Rust with [`submit`].
 
 mod agent;
-mod furigana;
+pub(crate) mod furigana;
 pub mod mcp;
 mod pages;
-mod speech;
+pub(crate) mod speech;
 
 use std::path::Path;
 

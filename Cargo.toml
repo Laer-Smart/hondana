@@ -12,6 +12,7 @@ anyhow = "1.0.105"
 axum = "0.8.9"
 base64 = "0.23.1"
 chrono = "0.4.46"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 regex = "1.13.2"
 ring = "0.17"

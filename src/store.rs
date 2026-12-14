@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{DateTime, Days, Local, NaiveDate, TimeZone, Utc};
 use rs_fsrs::{Card, FSRS, Rating, State};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -50,6 +50,34 @@ CREATE TABLE IF NOT EXISTS word_status (
     state TEXT NOT NULL,
     at INTEGER NOT NULL,
     PRIMARY KEY (language, word)
+);
+CREATE TABLE IF NOT EXISTS ocr_pages (
+    manga TEXT NOT NULL,
+    chapter TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    ocr TEXT NOT NULL,
+    words TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (manga, chapter, page)
+);
+CREATE TABLE IF NOT EXISTS pages_read (
+    day TEXT NOT NULL,
+    manga TEXT NOT NULL,
+    chapter TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    chapter_name TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (day, manga, chapter, page)
+);
+CREATE TABLE IF NOT EXISTS words_collected (
+    manga TEXT NOT NULL,
+    chapter TEXT NOT NULL,
+    term TEXT NOT NULL,
+    reading TEXT NOT NULL,
+    gloss TEXT NOT NULL,
+    day TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (manga, chapter, term)
 );
 ";
 
@@ -518,6 +546,270 @@ impl Store {
             )?,
         };
         Ok(())
+    }
+}
+
+/// A page of a manga, as the reader names it.
+#[derive(Clone, Copy)]
+pub struct PageKey<'a> {
+    pub manga: &'a str,
+    pub chapter: &'a str,
+    pub page: usize,
+}
+
+#[derive(Serialize)]
+pub struct Collected {
+    pub term: String,
+    pub reading: String,
+    pub gloss: String,
+}
+
+#[derive(Serialize)]
+pub struct Day {
+    pub date: String,
+    pub pages: i64,
+    pub collected: i64,
+}
+
+#[derive(Serialize)]
+pub struct Recent {
+    pub m: String,
+    pub c: String,
+    pub p: i64,
+    pub title: String,
+    pub chapter: String,
+    /// Unix seconds.
+    pub at: i64,
+}
+
+fn day(date: NaiveDate) -> String {
+    date.format("%Y-%m-%d").to_string()
+}
+
+fn today(now: DateTime<Utc>) -> NaiveDate {
+    now.with_timezone(&Local).date_naive()
+}
+
+/// What the word-tapping reader keeps: recognised pages, pages read and words collected.
+impl Store {
+    pub fn ocr(&self, at: PageKey) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .prepare_cached(
+                "SELECT ocr FROM ocr_pages WHERE manga = ?1 AND chapter = ?2 AND page = ?3",
+            )?
+            .query_row(params![at.manga, at.chapter, at.page as i64], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn save_ocr(&self, at: PageKey, ocr: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO ocr_pages (manga, chapter, page, ocr) VALUES (?1, ?2, ?3, ?4)",
+            params![at.manga, at.chapter, at.page as i64, ocr],
+        )?;
+        Ok(())
+    }
+
+    /// The words to learn found on a recognised page, once per place they are printed.
+    pub fn save_page_words(&self, at: PageKey, words: &[&str]) -> Result<()> {
+        self.0.execute(
+            "UPDATE ocr_pages SET words = ?4
+             WHERE manga = ?1 AND chapter = ?2 AND page = ?3 AND words <> ?4",
+            params![
+                at.manga,
+                at.chapter,
+                at.page as i64,
+                serde_json::to_string(words)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Reading a page again the same day does not count again.
+    pub fn record_read(
+        &self,
+        at: PageKey,
+        title: &str,
+        chapter_name: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO pages_read (day, manga, chapter, page, title, chapter_name, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (day, manga, chapter, page)
+             DO UPDATE SET title = ?5, chapter_name = ?6, at = ?7",
+            params![
+                day(today(now)),
+                at.manga,
+                at.chapter,
+                at.page as i64,
+                title,
+                chapter_name,
+                now.timestamp_millis()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_collected(
+        &self,
+        at: PageKey,
+        word: &Collected,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        self.0.execute(
+            "INSERT OR IGNORE INTO words_collected
+             (manga, chapter, term, reading, gloss, day, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                at.manga,
+                at.chapter,
+                word.term,
+                word.reading,
+                word.gloss,
+                day(today(now)),
+                now.timestamp_millis()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// How many pages of a chapter have been read, and the words on those of them that were
+    /// recognised.
+    pub fn chapter_read(&self, manga: &str, chapter: &str) -> Result<(i64, Vec<String>)> {
+        let pages = self.0.query_row(
+            "SELECT COUNT(DISTINCT page) FROM pages_read WHERE manga = ?1 AND chapter = ?2",
+            [manga, chapter],
+            |r| r.get(0),
+        )?;
+        let mut query = self.0.prepare(
+            "SELECT w.value FROM ocr_pages o, json_each(o.words) w
+             WHERE o.manga = ?1 AND o.chapter = ?2 AND o.page IN
+                 (SELECT page FROM pages_read WHERE manga = ?1 AND chapter = ?2)",
+        )?;
+        let words = query
+            .query_map([manga, chapter], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok((pages, words))
+    }
+
+    /// Words set as known by hand since this chapter was first read.
+    pub fn marked_known(&self, language: &str, manga: &str, chapter: &str) -> Result<Vec<String>> {
+        let mut query = self.0.prepare(
+            "SELECT word FROM word_status WHERE language = ?1 AND state = 'known' AND at >=
+                 (SELECT MIN(at) / 1000 FROM pages_read WHERE manga = ?2 AND chapter = ?3)",
+        )?;
+        let words = query
+            .query_map([language, manga, chapter], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(words)
+    }
+
+    pub fn collected(&self, manga: &str, chapter: &str) -> Result<Vec<Collected>> {
+        let mut query = self.0.prepare(
+            "SELECT term, reading, gloss FROM words_collected
+             WHERE manga = ?1 AND chapter = ?2 ORDER BY at, rowid",
+        )?;
+        let words = query
+            .query_map([manga, chapter], |r| {
+                Ok(Collected {
+                    term: r.get(0)?,
+                    reading: r.get(1)?,
+                    gloss: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(words)
+    }
+
+    /// The last `count` days, oldest first.
+    pub fn days(&self, count: u64, now: DateTime<Utc>) -> Result<Vec<Day>> {
+        let mut query = self.0.prepare(
+            "SELECT (SELECT COUNT(*) FROM (SELECT DISTINCT manga, chapter, page FROM pages_read
+                         WHERE day = ?1)),
+                    (SELECT COUNT(*) FROM words_collected WHERE day = ?1)",
+        )?;
+        (0..count)
+            .rev()
+            .map(|ago| {
+                let date = day(today(now) - Days::new(ago));
+                let (pages, collected) =
+                    query.query_row([&date], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(Day {
+                    date,
+                    pages,
+                    collected,
+                })
+            })
+            .collect()
+    }
+
+    /// Days in a row with a page read, ending today or yesterday.
+    pub fn streak(&self, now: DateTime<Utc>) -> Result<i64> {
+        let mut query = self
+            .0
+            .prepare("SELECT DISTINCT day FROM pages_read WHERE day <= ?1 ORDER BY day DESC")?;
+        let mut rows = query.query([day(today(now))])?;
+        let mut expected = today(now);
+        let mut streak = 0;
+        while let Some(row) = rows.next()? {
+            let read: String = row.get(0)?;
+            if streak == 0 && read != day(expected) {
+                expected = expected - Days::new(1);
+            }
+            if read != day(expected) {
+                break;
+            }
+            streak += 1;
+            expected = expected - Days::new(1);
+        }
+        Ok(streak)
+    }
+
+    /// Where each manga was last read, newest first.
+    pub fn recent(&self, limit: i64) -> Result<Vec<Recent>> {
+        // SQLite takes the other columns from the row that has the MAX.
+        let mut query = self.0.prepare(
+            "SELECT manga, chapter, page, title, chapter_name, MAX(at) AS last FROM pages_read
+             GROUP BY manga ORDER BY last DESC LIMIT ?1",
+        )?;
+        let rows = query
+            .query_map([limit], |r| {
+                Ok(Recent {
+                    m: r.get(0)?,
+                    c: r.get(1)?,
+                    p: r.get(2)?,
+                    title: r.get(3)?,
+                    chapter: r.get(4)?,
+                    at: r.get::<_, i64>(5)? / 1000,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Words marked known by hand today.
+    pub fn known_today(&self, language: &str, now: DateTime<Utc>) -> Result<i64> {
+        Ok(self.0.query_row(
+            "SELECT COUNT(*) FROM word_status WHERE language = ?1 AND state = 'known' AND at >= ?2",
+            params![language, start_of_today(now)],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// How many words are known and being learned. A status set by hand wins over the cards.
+    pub fn word_totals(&self, language: &str, mature_days: f64) -> Result<(i64, i64)> {
+        Ok(self.0.query_row(
+            "SELECT COALESCE(SUM(s = 'known'), 0), COALESCE(SUM(s = 'learning'), 0) FROM (
+                 SELECT state AS s FROM word_status WHERE language = ?1
+                 UNION ALL
+                 SELECT IIF(MAX(state = 2 AND stability >= ?2), 'known', 'learning') FROM cards
+                 WHERE json_extract(fields, '$[0][0]') = 'Expression'
+                   AND json_extract(fields, '$[0][1]') NOT IN
+                       (SELECT word FROM word_status WHERE language = ?1)
+                 GROUP BY json_extract(fields, '$[0][1]'))",
+            params![language, mature_days],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
     }
 }
 

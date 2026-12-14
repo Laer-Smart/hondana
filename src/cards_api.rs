@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::render::is_media_name;
-use crate::store::{Fields, Listed, Search, Store};
+use crate::store::{Fields, Listed, Search, Store, WordCards};
 use crate::web::{Failure, Shared};
 
 const COLLECTION: i64 = 1;
@@ -103,7 +103,7 @@ fn from_another_site(headers: &HeaderMap) -> bool {
 /// Writes are already out of reach of a plain cross-site request: they take PUT, PATCH,
 /// DELETE or a JSON body, which a browser only sends after asking, and we never say yes.
 /// This also turns away anything a browser marks as coming from another site.
-async fn same_site(request: Request, next: Next) -> Response {
+pub(crate) async fn same_site(request: Request, next: Next) -> Response {
     if from_another_site(request.headers()) {
         return error(StatusCode::FORBIDDEN, "request from another site");
     }
@@ -187,7 +187,11 @@ async fn note_types(Path(col): Path<i64>) -> Response {
 
 /// Write a file under `name`, or under a numbered name if other content has that one.
 /// Nothing is ever overwritten, so a new upload cannot change an older card.
-fn save_media(folder: &FsPath, name: &str, bytes: &[u8]) -> std::io::Result<Option<String>> {
+pub(crate) fn save_media(
+    folder: &FsPath,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<Option<String>> {
     static UPLOADS: AtomicU64 = AtomicU64::new(0);
     let number = UPLOADS.fetch_add(1, Ordering::Relaxed);
     // The leading dot keeps the half-written file from ever being served.
@@ -421,7 +425,7 @@ async fn create(
 }
 
 /// A word as the add-ons write it into a card field (Python's `html.escape`).
-fn escaped(word: &str) -> String {
+pub(crate) fn escaped(word: &str) -> String {
     word.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -430,13 +434,17 @@ fn escaped(word: &str) -> String {
 }
 
 /// A status set by hand wins. Otherwise the cards decide.
-fn status(store: &Store, language: &str, word: &str, mature_days: f64) -> anyhow::Result<Response> {
-    let found = store.word_cards(language, word, &escaped(word), mature_days)?;
-    let state = found.set.as_deref().unwrap_or(match found {
+pub(crate) fn knowledge(found: &WordCards) -> &str {
+    found.set.as_deref().unwrap_or(match found {
         _ if found.mature > 0 => "known",
         _ if found.cards > 0 => "learning",
         _ => "unknown",
-    });
+    })
+}
+
+fn status(store: &Store, language: &str, word: &str, mature_days: f64) -> anyhow::Result<Response> {
+    let found = store.word_cards(language, word, &escaped(word), mature_days)?;
+    let state = knowledge(&found);
     Ok(Json(json!({
         "word": word,
         "knowledgeState": state,
@@ -455,7 +463,7 @@ struct StatusQuery {
     min_stability_days: Option<f64>,
 }
 
-const MATURE_DAYS: f64 = 21.0;
+pub(crate) const MATURE_DAYS: f64 = 21.0;
 
 async fn word_status(State(app): State<Shared>, Query(q): Query<StatusQuery>) -> Reply {
     if q.collection_id.is_some_and(|id| id != COLLECTION) {
