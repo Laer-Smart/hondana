@@ -12,6 +12,11 @@ tokens, or anything from a user's data folder. Test data is made up.
 Do not copy code or assets from Manatan's closed server. Its public repository is MIT licensed;
 keep its notice with anything taken from it.
 
+AI agents are first-class users: what a person can do in the app, an agent should be able to do
+through the API or MCP.
+
+Commit and push often.
+
 ## Commands
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
 - On an 8 GB machine, add `-j 2`.
