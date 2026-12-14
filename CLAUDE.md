@@ -15,7 +15,8 @@ keep its notice with anything taken from it.
 AI agents are first-class users: what a person can do in the app, an agent should be able to do
 through the API or MCP.
 
-Commit and push often.
+Commit and push often. Before every push, review the diff for personal data, secrets and security
+holes; this includes work handed back by other agents.
 
 ## Commands
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
