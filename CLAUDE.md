@@ -1,8 +1,11 @@
 # CLAUDE.md
 
-hondana is a public, self-hosted replacement for the Manatan reader, written in Rust.
+hondana is a self-hosted replacement for the Manatan reader, written in Rust.
 
-## Public repository
+The goal is to replace daily use of Manatan. Web only, and it must work well on a phone:
+no desktop or mobile apps, and no feature just because Manatan has it.
+
+## Written to be public
 Never commit personal data: no real cards, book or manga pages, addresses of real servers,
 tokens, or anything from a user's data folder. Test data is made up.
 

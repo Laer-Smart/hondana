@@ -1,0 +1,16 @@
+# Copy to /etc/systemd/system/, with the binary in /usr/local/bin/.
+[Unit]
+Description=hondana
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=hondana
+Environment=HONDANA_DATA=/var/lib/hondana HONDANA_LISTEN=127.0.0.1:4600
+ExecStart=/usr/local/bin/hondana serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

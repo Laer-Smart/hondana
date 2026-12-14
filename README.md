@@ -3,8 +3,9 @@
 A self-hosted app for learning Japanese by reading. No account, no hosted service: your books,
 cards and review history stay on your own machine.
 
-The goal is to be a drop-in replacement for [Manatan](https://github.com/KolbyML/Manatan).
-hondana is a separate project and is not affiliated with it.
+The goal is to replace [Manatan](https://github.com/KolbyML/Manatan) for daily use, as a web app
+that works well on a phone. There are no desktop or mobile apps, and none are planned.
+hondana is a separate project and is not affiliated with Manatan.
 
 **Early days.** Today it imports flashcards and lets you review them. It does not read books yet.
 
@@ -31,15 +32,19 @@ before using it over a network.
 
 ## Roadmap
 
+In the order needed to stop using Manatan:
+
 - [x] Import from Manatan, FSRS review with audio and pictures
-- [ ] Create cards: the API that Manatan add-ons use, and `.apkg` export
-- [ ] Docker image
-- [ ] Dictionaries (Yomitan format) with tap-to-look-up
+- [ ] Create cards: the card API that Manatan add-ons already use, so they work unchanged
+- [ ] Dictionaries (Yomitan format) with tap-to-look-up, and known-word status
 - [ ] OCR, and photographing a printed page
 - [ ] Manga library and reader, with online sources through [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
-- [ ] Novels
-- [ ] Anime
-- [ ] Sync between your own devices
+- [ ] Novels and anime, if they turn out to be needed
+
+## Running it on a server
+
+`deploy/` has systemd units: `hondana.service` serves the app, and `hondana-import.timer` copies
+new cards from a Manatan on the same machine while you still use it. Cards deleted in Manatan stay.
 
 ## License
 
