@@ -9,6 +9,7 @@ use zip::write::SimpleFileOptions;
 
 use super::import::{LIMITS, Limits, import_from};
 use super::lookup::{Params, lookup};
+use super::segment;
 
 fn zip_of(files: &[(&str, String)]) -> Cursor<Vec<u8>> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -366,4 +367,224 @@ fn cases_from_outside() {
         );
     }
     assert_eq!(failed, 0);
+}
+
+/// `(term, reading, rules, score, meaning)`, all made up.
+fn words_with(rows: &[(&str, &str, &str, i32, &str)]) -> Connection {
+    let rows: Vec<Value> = rows
+        .iter()
+        .map(|(term, reading, rules, score, meaning)| {
+            json!([term, reading, "", rules, score, [meaning], 1, ""])
+        })
+        .collect();
+    let mut db = empty();
+    add(
+        &mut db,
+        zip_of(&[
+            (
+                "index.json",
+                json!({ "title": "Made up", "format": 3 }).to_string(),
+            ),
+            ("term_bank_1.json", json!(rows).to_string()),
+        ]),
+        false,
+    );
+    db
+}
+
+fn manga() -> Connection {
+    words_with(&[
+        ("私", "わたし", "", 200, "I"),
+        ("は", "", "", 200, "topic"),
+        ("はは", "", "", 0, "made-up laugh"),
+        ("が", "", "", 200, "subject"),
+        ("の", "", "", 200, "of"),
+        ("ね", "", "", 200, "right?"),
+        ("よ", "", "", 200, "you know"),
+        ("だ", "", "", 200, "be"),
+        ("な", "", "", 200, "hey"),
+        ("だよな", "", "", 0, "right"),
+        ("はね", "", "", 0, "feather"),
+        ("これ", "", "", 200, "this"),
+        ("それ", "", "", 200, "that"),
+        ("いい", "", "", 200, "good"),
+        ("はい", "", "", 200, "yes"),
+        ("本", "ほん", "", 200, "book"),
+        ("読む", "よむ", "v5", 200, "to read"),
+        ("食べる", "たべる", "v1", 200, "to eat"),
+        ("行く", "いく", "v5", 200, "to go"),
+        ("すごい", "", "adj-i", 200, "amazing"),
+        ("好き", "すき", "", 200, "liked"),
+        ("君", "きみ", "", 200, "you"),
+        ("ゲーム", "", "", 200, "game"),
+        ("そう", "", "", 200, "so"),
+        ("だろう", "", "", 200, "probably"),
+    ])
+}
+
+fn cut(db: &Connection, text: &str) -> String {
+    let tokens = segment::segment(db, text).unwrap();
+    let whole: String = tokens.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(whole, text);
+    let words: Vec<&str> = tokens.iter().map(|t| t.text.as_str()).collect();
+    words.join("|")
+}
+
+#[test]
+fn text_is_cut_into_words() {
+    let db = manga();
+    for (text, wanted) in [
+        ("私はいい", "私|は|いい"),
+        ("これはいい", "これ|は|いい"),
+        ("それはね", "それ|は|ね"),
+        ("君が好きだよな", "君|が|好き|だ|よ|な"),
+        ("本を読んでたの", "本|を|読んでた|の"),
+        ("食べちゃった！？ 行くぞっ", "食べちゃった|！？| |行く|ぞっ"),
+        ("すごーい……", "すごーい|……"),
+        ("すごいっ", "すごいっ"),
+        ("そうだろー", "そう|だろー"),
+        ("ゲームだ", "ゲーム|だ"),
+        ("ガンダムの本", "ガンダム|の|本"),
+        ("鬱蒼の本", "鬱蒼|の|本"),
+        ("ABC123だ", "ABC123|だ"),
+    ] {
+        // ぞ is not in this dictionary: it stays apart, with its っ.
+        assert_eq!(cut(&db, text), wanted, "{text}");
+    }
+}
+
+#[test]
+fn words_carry_their_dictionary_form() {
+    let db = manga();
+    let tokens = segment::segment(&db, "本を読んだ。").unwrap();
+    let read = &tokens[2];
+    assert_eq!(read.text, "読んだ");
+    assert_eq!(read.term.as_deref(), Some("読む"));
+    assert_eq!(read.reading.as_deref(), Some("よむ"));
+    assert_eq!(read.gloss.as_deref(), Some("to read"));
+    let stop = &tokens[3];
+    assert_eq!((stop.text.as_str(), &stop.term), ("。", &None));
+    let kana = segment::segment(&db, "これ").unwrap();
+    assert_eq!(kana[0].reading.as_deref(), Some("これ"));
+}
+
+#[test]
+fn an_entry_that_only_points_elsewhere_is_followed() {
+    let pointer = json!([{ "type": "structured-content", "content": {
+        "tag": "div", "data": { "content": "redirect-glossary" },
+        "content": ["⟶", { "tag": "a", "content": [
+            { "tag": "ruby", "content": ["本", { "tag": "rt", "content": "ほん" }] },
+        ] }],
+    } }]);
+    let rows = json!([
+        ["夲", "", "", "", -101, pointer, 1, ""],
+        ["本", "ほん", "", "", 200, ["book"], 1, ""],
+    ]);
+    let mut db = empty();
+    add(
+        &mut db,
+        zip_of(&[
+            (
+                "index.json",
+                json!({ "title": "Made up", "format": 3 }).to_string(),
+            ),
+            ("term_bank_1.json", rows.to_string()),
+        ]),
+        false,
+    );
+    let token = &segment::segment(&db, "夲").unwrap()[0];
+    assert_eq!(
+        (token.term.as_deref(), token.reading.as_deref()),
+        (Some("本"), Some("ほん"))
+    );
+    assert_eq!(token.gloss.as_deref(), Some("book"));
+}
+
+#[test]
+fn without_a_dictionary_only_punctuation_is_cut() {
+    let none = std::env::temp_dir().join("hondana-no-such-folder");
+    let tokens = super::segment(&none, "本だ、ね").unwrap();
+    let words: Vec<&str> = tokens.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(words, ["本だ", "、", "ね"]);
+}
+
+/// Times and prints segmentation and lookup with a real dictionary kept outside this
+/// repository: `HONDANA_JITENDEX` is its zip, or a database already made from it.
+#[test]
+#[ignore = "needs HONDANA_JITENDEX"]
+fn a_real_dictionary() {
+    let Ok(source) = std::env::var("HONDANA_JITENDEX") else {
+        return;
+    };
+    let db = if source.ends_with(".zip") {
+        let mut db = empty();
+        let started = std::time::Instant::now();
+        let file = std::fs::File::open(source).unwrap();
+        let summary = import_from(&mut db, file, false, &LIMITS).unwrap();
+        println!("{summary:?} in {:?}", started.elapsed());
+        db
+    } else {
+        Connection::open(source).unwrap()
+    };
+    let bubbles = [
+        "私はそんなこと言ってないでしょ",
+        "これからどうするつもりなんだ？",
+        "君がすきだよな、ほんとに",
+        "ちょっと待ってくれよ！！",
+        "すっごーい！本当にできちゃった",
+        "あいつ、また遅刻しやがった…",
+        "そんなわけないじゃん",
+        "お兄ちゃんのバカッ",
+        "ここで何をしているんですか",
+        "もう二度と来るなって言われたのに",
+        "やっぱりそうだったのか",
+        "行かなきゃいけないところがあるの",
+        "コンビニでアイスクリーム買ってくる",
+        "知らねえよ、そんなもん",
+        "明日の朝までに終わらせておいて",
+    ];
+    let page = std::time::Instant::now();
+    for bubble in bubbles {
+        let started = std::time::Instant::now();
+        let tokens = segment::segment(&db, bubble).unwrap();
+        let took = started.elapsed();
+        let words: Vec<String> = tokens
+            .iter()
+            .map(|t| match (&t.term, &t.gloss) {
+                (Some(term), gloss) => format!(
+                    "{}[{term} {} : {}]",
+                    t.text,
+                    t.reading.as_deref().unwrap_or(""),
+                    gloss.as_deref().unwrap_or("-")
+                ),
+                _ => t.text.clone(),
+            })
+            .collect();
+        println!("{took:?} {}", words.join(" | "));
+    }
+    println!("page of {} bubbles: {:?}", bubbles.len(), page.elapsed());
+    let long = "明日の朝までに終わらせておいてって言われたけど、そんなの絶対に無理だと思うんだよね";
+    let started = std::time::Instant::now();
+    segment::segment(&db, long).unwrap();
+    println!(
+        "{} characters: {:?}",
+        long.chars().count(),
+        started.elapsed()
+    );
+    for (text, tapped) in [
+        ("食べさせられたくなかった", "食"),
+        ("こうしていられない", "こ"),
+    ] {
+        let started = std::time::Instant::now();
+        let found = find(&db, text, tapped);
+        println!("lookup {text} {:?}: {:?}", started.elapsed(), words(&found));
+    }
+}
+
+#[test]
+fn a_small_dictionary_is_not_a_general_one() {
+    let db = manga();
+    let found = super::installed(&db).unwrap();
+    assert_eq!(found.dictionaries, ["Made up"]);
+    assert!(!found.general);
 }

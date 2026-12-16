@@ -1,8 +1,10 @@
 //! Yomitan dictionaries and lookup.
 
 mod deinflect;
+mod gloss;
 mod import;
 mod lookup;
+mod segment;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -88,9 +90,51 @@ async fn lookup_handler(
         if !file.exists() {
             return Ok(lookup::Response::default());
         }
-        let db = Connection::open(file)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        lookup::lookup(&db, &query)
+        lookup::lookup(&open(&file)?, &query)
+    })?;
+    Ok(Json(found).into_response())
+}
+
+#[derive(serde::Serialize)]
+struct Installed {
+    dictionaries: Vec<String>,
+    /// Whether one of them is large and in English, so that ordinary words can be looked up.
+    general: bool,
+}
+
+/// A general dictionary has at least this many entries.
+const GENERAL: i64 = 10_000;
+
+fn installed(db: &Connection) -> Result<Installed> {
+    let mut query = db.prepare("SELECT id, title FROM dictionaries ORDER BY priority")?;
+    let all = query
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut large =
+        db.prepare("SELECT glossary FROM terms WHERE dictionary = ?1 LIMIT 20 OFFSET ?2")?;
+    let mut general = false;
+    for (id, _) in &all {
+        let mut rows = large.query((id, GENERAL))?;
+        while let Some(row) = rows.next()? {
+            general |= gloss::meaning(&row.get::<_, String>(0)?).is_some();
+        }
+    }
+    Ok(Installed {
+        dictionaries: all.into_iter().map(|(_, title)| title).collect(),
+        general,
+    })
+}
+
+async fn dictionaries_handler(State(app): State<Shared>) -> Result<Response, Failure> {
+    let found = tokio::task::block_in_place(|| {
+        let file = database(&app.data);
+        if !file.exists() {
+            return Ok(Installed {
+                dictionaries: Vec::new(),
+                general: false,
+            });
+        }
+        installed(&open(&file)?)
     })?;
     Ok(Json(found).into_response())
 }
@@ -118,6 +162,7 @@ pub fn router() -> Router<Shared> {
             "/dictionary.css",
             get(|| async { asset("text/css", include_str!("../web/dictionary.css")) }),
         )
+        .route("/api/dictionaries", get(dictionaries_handler))
         .route("/api/popup-dictionary/lookup", get(lookup_handler))
 }
 
@@ -133,16 +178,22 @@ pub struct Token {
     pub gloss: Option<String>,
 }
 
-/// Cuts Japanese text into words, longest match first. A placeholder that returns the text
-/// whole until the real one is written.
+/// Cuts Japanese text into words. The tokens add up to the text.
 #[allow(dead_code)]
-pub fn segment(_data: &Path, text: &str) -> Result<Vec<Token>> {
-    Ok(vec![Token {
-        text: text.to_owned(),
-        term: None,
-        reading: None,
-        gloss: None,
-    }])
+pub fn segment(data: &Path, text: &str) -> Result<Vec<Token>> {
+    let file = database(data);
+    if !file.exists() {
+        return Ok(segment::unsegmented(text));
+    }
+    segment::segment(&open(&file)?, text)
+}
+
+fn open(file: &Path) -> Result<Connection> {
+    let db = Connection::open(file)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    // Read through the page cache of the system, which outlives the connection.
+    db.pragma_update(None, "mmap_size", 1_i64 << 30)?;
+    Ok(db)
 }
 
 #[cfg(test)]

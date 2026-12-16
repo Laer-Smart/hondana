@@ -3,7 +3,7 @@
 //! A rule replaces an ending and records what kind of word the result must be, so that a
 //! candidate only matches a dictionary entry of that kind.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 pub const V1: u8 = 1;
@@ -155,6 +155,7 @@ const AFTER_I: &[(&str, u8)] = &[
     ("続ける", V1),
     ("出す", V5),
     ("終わる", V5),
+    ("やがる", V5),
 ];
 
 /// Auxiliaries that follow the て form (or で).
@@ -237,6 +238,18 @@ fn build() -> Vec<Rule> {
         add(join(stem, chau), base, V5, kind);
         add(join(stem, cha), base, 0, kind);
         add(join(stem, toku), base, V5, kind);
+        // ちまう is てしまう too, and とる is ておる.
+        let (chimau, toru) = if voiced {
+            ("じまう", "どる")
+        } else {
+            ("ちまう", "とる")
+        };
+        add(join(stem, chimau), base, V5, kind);
+        add(join(stem, toru), base, V5, kind);
+        // 分かんない is 分からない.
+        if kind == V5 && v.a == "ら" {
+            add("んない".to_owned(), base, ADJ, kind);
+        }
 
         match kind {
             V5 => {
@@ -296,7 +309,16 @@ fn build() -> Vec<Rule> {
     rules
 }
 
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(build);
+/// The rules by the last character of the ending they replace, so that only a few are tried.
+static RULES: LazyLock<HashMap<char, Vec<Rule>>> = LazyLock::new(|| {
+    let mut by_last: HashMap<char, Vec<Rule>> = HashMap::new();
+    for rule in build() {
+        if let Some(last) = rule.from.chars().next_back() {
+            by_last.entry(last).or_default().push(rule);
+        }
+    }
+    by_last
+});
 
 /// The text itself, then every dictionary form it could come from.
 pub fn deinflect(text: &str) -> Vec<Form> {
@@ -317,7 +339,8 @@ pub fn deinflect(text: &str) -> Vec<Form> {
         if steps >= MAX_STEPS {
             continue;
         }
-        for rule in RULES.iter() {
+        let rules = word.chars().next_back().and_then(|c| RULES.get(&c));
+        for rule in rules.into_iter().flatten() {
             if kinds != 0 && kinds & rule.takes == 0 {
                 continue;
             }
@@ -388,6 +411,10 @@ mod tests {
             ("来ちゃった", "来る", VK),
             ("やらなきゃ", "やる", V5),
             ("やってみた", "やる", V5),
+            ("食べちまった", "食べる", V1),
+            ("しやがった", "する", VS),
+            ("分かんない", "分かる", V5),
+            ("見とる", "見る", V1),
         ] {
             assert!(comes_from(text, base, kind), "{text} from {base}");
         }

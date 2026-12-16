@@ -117,7 +117,7 @@ impl Hit {
     }
 }
 
-fn shift(text: &str, from: char, to: char, by: i32) -> String {
+pub(super) fn shift(text: &str, from: char, to: char, by: i32) -> String {
     text.chars()
         .map(|c| {
             if (from..=to).contains(&c) {
@@ -130,7 +130,7 @@ fn shift(text: &str, from: char, to: char, by: i32) -> String {
 }
 
 /// ー written out as the vowel it lengthens.
-fn lengthened(text: &str) -> String {
+pub(super) fn lengthened(text: &str) -> String {
     const ROWS: [(&str, char); 5] = [
         ("ぁあかがさざただなはばぱまゃやらゎわ", 'あ'),
         ("ぃいきぎしじちぢにひびぴみり", 'い'),
@@ -149,8 +149,45 @@ fn lengthened(text: &str) -> String {
     out
 }
 
-/// The spellings tried for a piece of text: as written, and in the other kana.
-fn spellings(text: &str) -> Vec<String> {
+/// Remembers which beginnings any headword or reading has. A dictionary form keeps the start of
+/// the inflected word, so a form whose kept start begins nothing need not be looked for.
+#[derive(Default)]
+pub(super) struct Prefixes(HashMap<String, bool>);
+
+impl Prefixes {
+    pub fn any(&mut self, db: &Connection, start: &str) -> Result<bool> {
+        if start.is_empty() {
+            return Ok(true);
+        }
+        if let Some(&known) = self.0.get(start) {
+            return Ok(known);
+        }
+        let found = db
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM terms WHERE term >= ?1 AND term < ?2)
+                 OR EXISTS (SELECT 1 FROM terms
+                            WHERE reading >= ?1 AND reading < ?2 AND reading <> '')",
+            )?
+            .query_row(params![start, format!("{start}\u{10ffff}")], |r| r.get(0))?;
+        self.0.insert(start.to_owned(), found);
+        Ok(found)
+    }
+
+    /// Whether `form`, made from `spelling`, could be in a dictionary.
+    pub fn possible(&mut self, db: &Connection, form: &str, spelling: &str) -> Result<bool> {
+        let kept: usize = form
+            .chars()
+            .zip(spelling.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
+        self.any(db, &form[..kept])
+    }
+}
+
+/// The spellings tried for a piece of text: as written, in the other kana, and without the
+/// lengthening that manga adds (すごーい).
+pub(super) fn spellings(text: &str) -> Vec<String> {
     let hiragana = shift(text, 'ァ', 'ヶ', -0x60);
     let mut all = vec![
         text.to_owned(),
@@ -158,6 +195,10 @@ fn spellings(text: &str) -> Vec<String> {
         shift(text, 'ぁ', 'ゖ', 0x60),
         hiragana,
     ];
+    if text.contains(['ー', '〜', '～']) {
+        all.push(text.replace(['ー', '〜', '～'], ""));
+    }
+    all.retain(|s| !s.is_empty());
     all.sort();
     all.dedup();
     all
@@ -181,6 +222,7 @@ fn hits(db: &Connection, text: &str) -> Result<Vec<Hit>> {
         ),
     ];
     let mut found: HashMap<i64, Hit> = HashMap::new();
+    let mut prefixes = Prefixes::default();
     let ends: Vec<usize> = text
         .char_indices()
         .take(MAX_LENGTH)
@@ -190,6 +232,9 @@ fn hits(db: &Connection, text: &str) -> Result<Vec<Hit>> {
         let length = length + 1;
         for spelling in spellings(&text[..end]) {
             for form in deinflect(&spelling) {
+                if !prefixes.possible(db, &form.word, &spelling)? {
+                    continue;
+                }
                 for (by_reading, query) in &mut queries {
                     let mut rows = query.query([&form.word])?;
                     while let Some(row) = rows.next()? {
@@ -361,12 +406,16 @@ fn sorting(
     }))
 }
 
+/// Tags are separated by plain spaces; a name may hold other ones ("priority form").
+fn tag_names(names: &str) -> impl Iterator<Item = &str> {
+    names.split(' ').filter(|n| !n.is_empty())
+}
+
 fn tags(db: &Connection, dictionary: i64, names: &str) -> Result<Vec<Tag>> {
     let mut query = db.prepare_cached(
         "SELECT category, notes, position FROM tags WHERE dictionary = ?1 AND name = ?2",
     )?;
-    names
-        .split_whitespace()
+    tag_names(names)
         .map(|name| {
             let mut rows = query.query(params![dictionary, name])?;
             let (category, description, order) = match rows.next()? {
@@ -460,11 +509,7 @@ pub fn lookup(db: &Connection, query: &Params) -> Result<Response> {
         }
         let definition = Definition {
             dictionary_name: dictionaries[&hit.dictionary].title.clone(),
-            tags: hit
-                .definition_tags
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect(),
+            tags: tag_names(&hit.definition_tags).map(str::to_owned).collect(),
             content: serde_json::from_str(&hit.glossary)?,
         };
         let term_tags = tags(db, hit.dictionary, &hit.term_tags)?;
