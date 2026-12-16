@@ -13,6 +13,20 @@ const WINDOW: usize = 8;
 
 /// Particles and auxiliaries: grammar, not words to collect.
 const GRAMMAR: &[&str] = &[
+    "んです",
+    "んだ",
+    "じゃん",
+    "なんだ",
+    "でしょ",
+    "でしょう",
+    "だった",
+    "だろ",
+    "だろう",
+    "じゃない",
+    "です",
+    "でした",
+    "ました",
+    "ません",
     "から",
     "まで",
     "より",

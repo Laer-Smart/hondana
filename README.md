@@ -9,8 +9,8 @@ The goal is to replace [Manatan](https://github.com/KolbyML/Manatan) for daily u
 that works well on a phone.
 hondana is a separate project and is not affiliated with Manatan.
 
-**Early days.** Today it imports flashcards, lets you review them, reads manga, looks words up,
-and explains photos of printed pages. It does not yet look words up on the page you are reading.
+**Early days.** Today it imports flashcards, lets you review them, reads manga with every word on
+the page tappable, and explains photos of printed pages.
 
 ## What hondana is not
 
@@ -104,6 +104,17 @@ claude mcp add hondana --env HONDANA_DATA=/path/to/data -- hondana mcp
 | `HONDANA_AGENT_TIMEOUT` | Seconds before a run is stopped | `600` |
 | `HONDANA_VOICEVOX` | [VOICEVOX](https://voicevox.hiroshiba.jp) engine for speech, e.g. `http://127.0.0.1:50021`. Without it the phone's own voice is used on the page, and cards are silent | none |
 | `HONDANA_VOICEVOX_SPEAKER` | Voice number | `2` |
+## Reading
+
+Words are highlighted where they are printed: blue is new to you, yellow is being learned, known
+words are clean. Tap one for its reading and meaning, then mark it known or save it as a card with
+the sentence and the bubble. A chapter ends with the words you collected and a short review.
+
+It needs two things: a Japanese–English dictionary
+([Jitendex](https://jitendex.org), CC BY-SA 4.0, imported with `hondana import dictionary <zip>`)
+and, for now, a Manatan at `HONDANA_MANATAN` to recognise the text on the page. The design and
+API are in [docs/reader.md](docs/reader.md).
+
 ## Manga
 
 The library is at `/library`. Pages run right to left: tap the left side of the page or swipe to
