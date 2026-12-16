@@ -3,19 +3,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#1a1e24">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
 <title>Dictionary - hondana</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="touch-icon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="dictionary.css">
-<header><a href=".">Decks</a><span>Dictionary</span></header>
+<header><a href=".">hondana</a></header>
 <main>
+  <h1>Dictionary</h1>
+  <div id="notice" hidden>
+    <p><strong>No Japanese–English dictionary yet.</strong> Words cannot be looked up or explained until one is imported.</p>
+    <p>Download <a href="https://jitendex.org" rel="noreferrer">Jitendex for Yomitan</a> (free, CC BY-SA 4.0), then run this on the server:</p>
+    <pre><code>hondana import dictionary jitendex-yomitan.zip</code></pre>
+  </div>
   <form id="form">
-    <textarea id="input" lang="ja" rows="2" maxlength="400" placeholder="Type or paste Japanese" aria-label="Japanese text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <textarea id="input" lang="ja" rows="1" maxlength="400" placeholder="Type or paste Japanese" aria-label="Japanese text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
     <button>Look up</button>
   </form>
   <p id="text" lang="ja"></p>
   <div id="results" aria-live="polite"></div>
+  <footer id="sources"></footer>
 </main>
+<script src="gloss.js"></script>
 <script src="dictionary.js"></script>

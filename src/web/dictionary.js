@@ -4,7 +4,6 @@ const form = document.getElementById('form');
 const input = document.getElementById('input');
 const line = document.getElementById('text');
 const results = document.getElementById('results');
-const TAGS = new Set(['br', 'div', 'span', 'ul', 'ol', 'li', 'ruby', 'rt', 'rp', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'details', 'summary']);
 const bytes = new TextEncoder();
 let text = '';
 let asked = 0;
@@ -15,14 +14,6 @@ function el(tag, props, ...children) {
   return node;
 }
 
-function content(item) {
-  if (typeof item === 'string') return document.createTextNode(item);
-  if (Array.isArray(item)) return el('span', {}, ...item.map(content));
-  if (!item || item.tag === 'img') return document.createTextNode('');
-  const inside = item.content === undefined ? [] : [content(item.content)];
-  return el(TAGS.has(item.tag) ? item.tag : 'span', {}, ...inside);
-}
-
 function headword(term) {
   const parts = term.furigana.map(([base, reading]) => reading ? el('ruby', {}, base, el('rt', { textContent: reading })) : base);
   return el('h2', { lang: 'ja' }, ...parts);
@@ -31,10 +22,10 @@ function headword(term) {
 function entry(term) {
   const tags = term.termTags.map(t => el('small', { className: 'tag', textContent: t.name, title: t.description }));
   const counts = term.frequencies.map(f => el('small', { className: 'tag', textContent: f.dictionaryName + ' ' + f.displayValue }));
-  const senses = term.glossary.map(g => el('li', {},
-    el('small', { textContent: [...g.tags, g.dictionaryName].join(', ') }),
-    el('ul', {}, ...g.content.map(c => el('li', {}, content(c))))));
-  return el('section', {}, headword(term), el('p', {}, ...tags, ...counts), el('ol', {}, ...senses));
+  const senses = term.glossary.map(g => el('div', { className: 'from' },
+    el('small', { textContent: [g.dictionaryName, ...g.tags].join(' · ') }),
+    ...g.content.map(c => el('div', {}, glossNode(c)))));
+  return el('article', {}, headword(term), el('p', { className: 'tags' }, ...tags, ...counts), ...senses);
 }
 
 async function lookup(start) {
@@ -66,4 +57,10 @@ form.addEventListener('submit', e => { e.preventDefault(); input.blur(); show();
 input.addEventListener('keydown', e => {
   // Enter also confirms what a Japanese keyboard is composing.
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); form.requestSubmit(); }
+});
+
+input.focus();
+fetch('api/dictionaries').then(r => r.json()).then(({ dictionaries, general }) => {
+  document.getElementById('notice').hidden = general;
+  if (dictionaries.length) document.getElementById('sources').textContent = 'Dictionaries: ' + dictionaries.join(', ');
 });
