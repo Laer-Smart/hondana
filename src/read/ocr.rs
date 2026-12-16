@@ -1,4 +1,4 @@
-//! Text recognition by a Manatan at `HONDANA_MANATAN`, once per page.
+//! Recognised pages, and text recognition by a Manatan at `HONDANA_MANATAN`.
 //!
 //! The answer is untrusted: every number is clamped and every list and string is cut.
 
@@ -139,7 +139,7 @@ fn in_reading_order(mut blocks: Vec<Block>) -> Vec<Block> {
     ordered
 }
 
-/// Reads Manatan's list of blocks.
+/// Reads a list of blocks in Manatan's shape.
 pub fn parse(answer: &Value, aspect: f64) -> Result<Page> {
     let Some(found) = answer.as_array() else {
         bail!("the OCR answer is not a list");

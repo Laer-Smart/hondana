@@ -1,6 +1,8 @@
 //! The word-tapping reader: see `docs/reader.md`.
 
 mod card;
+mod lens;
+mod mokuro;
 mod ocr;
 mod words;
 
@@ -99,15 +101,21 @@ fn cached(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
     Ok(found.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-/// The recognised page, from the cache or from Manatan. `None` when there is no OCR.
-/// A failure is not cached.
+/// The recognised page: from the volume's Mokuro file, the cache, Manatan, or else Google
+/// Lens. `None` when there is no OCR. A failure is not cached.
 fn recognised(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
+    // Wins over the cache, and is saved there so that taps find the same bubbles.
+    if let Some(page) = mokuro::page(&app.data, &at.m, &at.c, at.p) {
+        store(app).save_ocr(at.key(), &serde_json::to_string(&page)?)?;
+        return Ok(Some(page));
+    }
     if let Some(page) = cached(app, at)? {
         return Ok(Some(page));
     }
-    let (Some(manatan), _) = services(&app.data) else {
+    let (manatan, _) = services(&app.data);
+    if manatan.is_none() && !lens::enabled() {
         return Ok(None);
-    };
+    }
     let name = format!("hondana/{}/{}/{}", at.m, at.c, at.p);
     ocr::one_at_a_time(&format!("{}\n{name}", app.data.display()), || {
         // Someone else may have done it while we waited.
@@ -117,7 +125,10 @@ fn recognised(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
         let page = library::picture_of(&app.data, &at.m, &at.c, at.p)
             .map_err(|_| anyhow::anyhow!("cannot get the picture"))
             .and_then(|(kind, picture)| {
-                let answer = ocr::recognise(&manatan, &name, kind, &picture)?;
+                let answer = match &manatan {
+                    Some(url) => ocr::recognise(url, &name, kind, &picture)?,
+                    None => lens::recognise(&picture)?,
+                };
                 ocr::parse(&answer, aspect(&picture))
             });
         match page {
