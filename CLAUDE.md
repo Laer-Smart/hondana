@@ -61,4 +61,5 @@ or `scripts/check.sh` whose message names the fix, else a test, and only then a 
 - `src/web.rs`, `src/web/` HTTP server and the pages, embedded in the binary
 - `src/read.rs`, `docs/reader.md` the word-tapping reader: design and API
 - `src/library.rs`, `src/library/` manga library and reader: local files and Suwayomi-Server
+- `src/anime.rs`, `src/anime/` player: local files and Manatan; subtitles and source answers are untrusted
 - `src/dictionary/` Yomitan import, lookup, deinflection

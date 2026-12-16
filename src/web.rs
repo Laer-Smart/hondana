@@ -293,6 +293,7 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
         .merge(crate::read::router())
         .merge(crate::words::router())
         .merge(crate::ai::router())
+        .merge(crate::anime::router())
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(listen).await?;
