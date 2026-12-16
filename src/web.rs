@@ -290,6 +290,7 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
         .merge(crate::cards_api::router())
         .merge(crate::dictionary::router())
         .merge(crate::library::router())
+        .merge(crate::novels::router())
         .merge(crate::read::router())
         .merge(crate::ai::router())
         .layer(middleware::from_fn_with_state(app.clone(), guard))

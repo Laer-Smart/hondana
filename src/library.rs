@@ -147,7 +147,7 @@ pub(crate) fn picture_of(
 }
 
 /// Only what looks like a raster picture is passed on, whatever its name or sender says.
-fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
+pub(crate) fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let kind = match bytes.as_slice() {
         [0x89, b'P', b'N', b'G', ..] => "image/png",
         [0xff, 0xd8, 0xff, ..] => "image/jpeg",

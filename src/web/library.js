@@ -65,7 +65,7 @@ function tabs(kind) {
   return nav;
 }
 
-// Light novels and anime are only listed: hondana cannot read or play them yet.
+// Anime is only listed: hondana cannot play it yet. Light novels are in novel-shelf.js.
 async function other(current, kind) {
   const found = await api('/other?' + new URLSearchParams({ kind }));
   if (!current()) return;
@@ -291,7 +291,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, source: search, manga, novels: c => other(c, 'novels'), anime: c => other(c, 'anime') };
+  const views = { add: sources, source: search, manga, novels: novelShelf, anime: c => other(c, 'anime') };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
   });

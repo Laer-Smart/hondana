@@ -296,6 +296,39 @@ struct Collect {
     token: usize,
 }
 
+/// A text that was not photographed, cut into words as a bubble is.
+pub(crate) fn bubble_of(data: &Path, text: String) -> anyhow::Result<words::Bubble> {
+    let block = ocr::Block {
+        text,
+        rect: Default::default(),
+        vertical: false,
+        lines: Vec::new(),
+        segments: Vec::new(),
+    };
+    words::bubble(data, &block)
+}
+
+/// The words of a bubble with what each is to the reader, without boxes.
+pub(crate) fn tokens(app: &Shared, bubble: &words::Bubble) -> anyhow::Result<serde_json::Value> {
+    let store = store(app);
+    let tokens = bubble
+        .words
+        .iter()
+        .map(|w| {
+            let t = &w.token;
+            let status = match t.term.as_deref().filter(|_| w.learnable) {
+                Some(term) => Some(status(&store, term)?),
+                None => None,
+            };
+            Ok(
+                json!({ "text": t.text, "term": t.term, "reading": t.reading,
+                       "gloss": t.gloss, "status": status }),
+            )
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(tokens.into())
+}
+
 fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Result<Response> {
     let missing = || refuse(StatusCode::NOT_FOUND, "no such word on this page");
     let Some(page) = cached(app, at)? else {
@@ -305,8 +338,24 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
         return Ok(missing());
     };
     let bubble = words::bubble(&app.data, block)?;
+    keep(app, at.key(), &bubble, token, card::DECK, || {
+        library::picture_of(&app.data, &at.m, &at.c, at.p)
+            .ok()
+            .map(|p| p.1)
+    })
+}
+
+/// Makes the card for one word of a bubble, unless there is one, and marks it as being learned.
+pub(crate) fn keep(
+    app: &Shared,
+    at: PageKey,
+    bubble: &words::Bubble,
+    token: usize,
+    deck: &str,
+    picture: impl FnOnce() -> Option<Vec<u8>>,
+) -> anyhow::Result<Response> {
     let Some(word) = bubble.words.get(token) else {
-        return Ok(missing());
+        return Ok(refuse(StatusCode::NOT_FOUND, "no such word on this page"));
     };
     let Some(term) = word.token.term.as_deref().filter(|_| word.learnable) else {
         return Ok(refuse(StatusCode::BAD_REQUEST, "not a word to learn"));
@@ -322,15 +371,11 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
     let new = if existed {
         None
     } else {
-        let picture = library::picture_of(&app.data, &at.m, &at.c, at.p).ok();
+        let picture = picture();
         let (_, settings) = services(&app.data);
-        Some(card::make(
-            &app.media,
-            &settings,
-            picture.as_ref().map(|p| p.1.as_slice()),
-            &bubble,
-            token,
-        )?)
+        let mut new = card::make(&app.media, &settings, picture.as_deref(), bubble, token)?;
+        new.deck = deck.into();
+        Some(new)
     };
     let store = store(app);
     if let Some(new) = new {
@@ -349,7 +394,7 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
         reading: reading.to_owned(),
         gloss: word.token.gloss.clone().unwrap_or_default(),
     };
-    store.record_collected(at.key(), &collected, Utc::now())?;
+    store.record_collected(at, &collected, Utc::now())?;
     Ok(Json(json!({ "status": "learning", "existed": existed })).into_response())
 }
 

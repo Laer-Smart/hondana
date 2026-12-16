@@ -16,6 +16,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 libc = "0.2"
 regex = "1.13.2"
 ring = "0.17"
+roxmltree = "0.21.3"
 rs-fsrs = "1.2.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }

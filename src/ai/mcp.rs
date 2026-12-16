@@ -114,6 +114,30 @@ fn tools() -> Value {
             &[],
         ),
         tool(
+            "list_novels",
+            "List the light novels that can be read.",
+            true,
+            json!({}),
+            &[]
+        ),
+        tool(
+            "novel_chapters",
+            "A light novel's title, chapters (numbered from 0) and the reader's place in it.",
+            true,
+            json!({ "novel": text("The key from list_novels") }),
+            &["novel"],
+        ),
+        tool(
+            "read_novel",
+            "The plain text of one chapter, up to 20000 characters at a time.",
+            true,
+            json!({ "novel": text("The key from list_novels"),
+                    "chapter": { "type": "integer", "minimum": 0 },
+                    "offset": { "type": "integer", "minimum": 0,
+                                "description": "Characters to skip, to read on" } }),
+            &["novel", "chapter"],
+        ),
+        tool(
             "explain_image",
             "Explain a picture of a Japanese page (JPEG, PNG or WebP): text, reading, meaning, \
              grammar and words per bubble. Runs hondana's own agent, so it can take minutes.",
@@ -357,6 +381,30 @@ fn explain(data: &Path, settings: &Settings, args: Explain, cancel: &AtomicBool)
                "cards_added": page.added }))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Novel {
+    novel: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadNovel {
+    novel: String,
+    chapter: usize,
+    #[serde(default)]
+    offset: usize,
+}
+
+fn read_novel(data: &Path, args: ReadNovel) -> Result<Value> {
+    let text =
+        crate::novels::text(data, &args.novel, args.chapter).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let mut rest = text.chars().skip(args.offset);
+    let part: String = rest.by_ref().take(20_000).collect();
+    let next = rest.next().map(|_| args.offset + 20_000);
+    Ok(json!({ "text": part, "next_offset": next }))
+}
+
 fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &AtomicBool) -> Value {
     let result = (|| match name {
         "list_decks" => {
@@ -366,6 +414,15 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
         "search_cards" => search(data, arguments(args)?),
         "add_cards" => add(data, arguments(args)?),
         "deck_stats" => stats(data, arguments(args)?),
+        "list_novels" => {
+            let (novels, error) = crate::novels::shelf(data).map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({ "novels": novels, "error": error }))
+        }
+        "novel_chapters" => {
+            let args: Novel = arguments(args)?;
+            crate::novels::about(data, &args.novel).map_err(|e| anyhow::anyhow!("{e}"))
+        }
+        "read_novel" => read_novel(data, arguments(args)?),
         "explain_image" => explain(data, settings, arguments(args)?, cancel),
         _ => bail!("unknown tool"),
     })();
@@ -602,7 +659,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 8);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");

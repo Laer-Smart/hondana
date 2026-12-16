@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<title>hondana novel</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="novel.css">
+<body>
+<header>
+  <a id="back" href="library#novels" aria-label="Back to the light novels">‹</a>
+  <select id="chapters" aria-label="Chapter"></select>
+  <button type="button" id="smaller" aria-label="Smaller text">A−</button>
+  <button type="button" id="larger" aria-label="Larger text">A+</button>
+  <button type="button" id="turn" aria-pressed="false">縦</button>
+</header>
+<main id="page" lang="ja" tabindex="-1"></main>
+<p id="toast" role="status" hidden></p>
+<section id="sheet" role="dialog" aria-label="Word" tabindex="-1" hidden></section>
+<script src="gloss.js"></script>
+<script src="novel.js"></script>
