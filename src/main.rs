@@ -7,6 +7,7 @@ mod read;
 mod render;
 mod store;
 mod web;
+mod words;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "usage:
   hondana serve                          start the web app
-  hondana import manatan <url>           copy cards, media and schedule from a running Manatan
+  hondana import manatan <url>           copy cards, media, schedule and known words from a running Manatan
   hondana import dictionary [--first] <zip>...
                                          add or update Yomitan dictionaries
   hondana mcp                            let an AI agent use hondana (MCP over stdio)
@@ -58,6 +59,10 @@ async fn main() -> Result<()> {
                 "{} cards in {} decks, {} media files copied, {} missing",
                 summary.cards, summary.decks, summary.media, summary.missing
             );
+            match summary.words {
+                Ok(words) => println!("{words} word statuses"),
+                Err(e) => println!("word statuses were not imported: {e:#}"),
+            }
             Ok(())
         }
         ["import", "dictionary", rest @ ..] if !rest.is_empty() => {

@@ -3,7 +3,7 @@
 // its own styles as a constructed stylesheet, inside a shadow root the page's rules cannot reach.
 (() => {
   const PAGES = [
-    ['Home', './'], ['Library', 'library'], ['Review', './#review'], ['Dictionary', 'dictionary'], ['Paperback', 'paperback'],
+    ['Home', './'], ['Library', 'library'], ['Review', './#review'], ['Dictionary', 'dictionary'], ['Words', 'words'], ['Paperback', 'paperback'],
   ];
   const JAPANESE = /[぀-ヿ㐀-鿿ｦ-ﾟ々]/;
   const LIMIT = 8; // manga shown at once

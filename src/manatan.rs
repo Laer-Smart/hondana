@@ -1,5 +1,6 @@
 //! Import from a running Manatan through its local HTTP API. Only reads.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -8,6 +9,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::cards_api::{MATURE_DAYS, escaped};
 use crate::render::is_media_name;
 use crate::store::{NewCard, Schedule, Store};
 
@@ -63,6 +65,88 @@ pub struct Summary {
     pub cards: usize,
     pub media: usize,
     pub missing: usize,
+    /// Words given a status, or why the statuses could not be read.
+    pub words: Result<usize>,
+}
+
+/// The only list Manatan gives of word statuses: what its own reader loads before a page.
+/// It takes a POST with no body and changes nothing.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    known_words: Vec<String>,
+    #[serde(default)]
+    learning_words: Vec<String>,
+    #[serde(default)]
+    ignored_words: Vec<String>,
+    /// Words whose status depends on the reading, listed in `reading_statuses`.
+    #[serde(default)]
+    reading_card_words: Vec<String>,
+    #[serde(default)]
+    reading_statuses: Vec<ReadingStatus>,
+}
+
+#[derive(Deserialize)]
+struct ReadingStatus {
+    word: String,
+    #[serde(default)]
+    reading: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+/// One status per word. Where lists or readings disagree, the most learned one counts.
+fn statuses(snapshot: Snapshot) -> Vec<(String, String, &'static str)> {
+    let mut found = BTreeMap::new();
+    let lists = [
+        (snapshot.ignored_words, "blacklisted"),
+        (snapshot.learning_words, "learning"),
+        (snapshot.known_words, "known"),
+    ];
+    for (words, state) in lists {
+        for word in words {
+            if !snapshot.reading_card_words.contains(&word) {
+                found.insert(word, (String::new(), state));
+            }
+        }
+    }
+    let rank = |state| match state {
+        "known" => 3,
+        "learning" => 2,
+        _ => 1,
+    };
+    for r in snapshot.reading_statuses {
+        let state = match r.state.as_deref() {
+            Some("known") => "known",
+            Some("learning") => "learning",
+            Some("ignored" | "blacklisted") => "blacklisted",
+            _ => continue,
+        };
+        if found
+            .get(&r.word)
+            .is_none_or(|(_, s)| rank(s) < rank(state))
+        {
+            found.insert(r.word, (r.reading.unwrap_or_default(), state));
+        }
+    }
+    found
+        .into_iter()
+        .filter(|(word, (reading, _))| {
+            !word.is_empty() && word.chars().count() <= 100 && reading.len() <= 600
+        })
+        .map(|(word, (reading, state))| (word, reading, state))
+        .collect()
+}
+
+fn import_words(store: &Store, api: &str) -> Result<usize> {
+    let url = format!(
+        "{api}/reader-learning-snapshot/language?language=ja&minStabilityDays={MATURE_DAYS}"
+    );
+    let snapshot: Snapshot = ureq::post(&url)
+        .send_empty()
+        .and_then(|mut r| r.body_mut().with_config().limit(MAX_MEDIA).read_json())
+        .with_context(|| format!("POST {url}"))?;
+    store.import_words("ja", &statuses(snapshot), escaped, MATURE_DAYS)
 }
 
 fn get<T: DeserializeOwned>(url: &str) -> Result<T> {
@@ -115,6 +199,7 @@ pub fn import(dir: &Path, url: &str) -> Result<Summary> {
         cards: 0,
         media: 0,
         missing: 0,
+        words: Ok(0),
     };
 
     for deck in &decks {
@@ -156,6 +241,8 @@ pub fn import(dir: &Path, url: &str) -> Result<Summary> {
             offset += PAGE;
         }
     }
+    // After the cards, so that what they already say is not stored twice.
+    summary.words = import_words(&store, &api);
     Ok(summary)
 }
 
@@ -168,5 +255,25 @@ mod tests {
         let json = r#"{"id":1,"deckPath":"a","state":0,"dueAt":null,"intervalDays":null,"difficulty":null}"#;
         let card: Card = serde_json::from_str(json).unwrap();
         assert_eq!(schedule(&card).state, 0);
+    }
+
+    #[test]
+    fn word_statuses_are_read() {
+        let json = r#"{"knownWords":["a","b"],"learningWords":["c","a"],"ignoredWords":["d"],
+            "readingCardWords":["b"],
+            "readingStatuses":[{"word":"b","reading":"r","state":"learning","tracked":false},
+                               {"word":"e","reading":null,"state":"unknown"}]}"#;
+        let got = statuses(serde_json::from_str(json).unwrap());
+        let got: Vec<_> = got
+            .iter()
+            .map(|(w, r, s)| (w.as_str(), r.as_str(), *s))
+            .collect();
+        let want = [
+            ("a", "", "known"),
+            ("b", "r", "learning"),
+            ("c", "", "learning"),
+        ];
+        assert_eq!(got[..3], want);
+        assert_eq!(got[3..], [("d", "", "blacklisted")]);
     }
 }

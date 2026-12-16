@@ -61,6 +61,12 @@ schedule (the interval of each card stands in for its FSRS stability; past revie
 copied). Run it again to pick up new cards: cards you have reviewed in hondana keep their
 schedule.
 
+It also copies which words you know, are learning or ignore. A status set in hondana wins.
+Manatan only gives that list to its own reader, so this one request is a POST that changes
+nothing.
+
+See and change your words at `/words`, or paste a list there to mark it as known.
+
 Dictionaries are Yomitan zips (format 3), with their frequency lists and tags:
 
 ```
@@ -90,8 +96,8 @@ hondana runs as (the unit in `deploy/` does not set that up). It can use one too
 files, inside a folder that holds only the picture, and one page is read at a time.
 
 **Let your agent use hondana:** `hondana mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
-server over stdio with tools to list decks, search and add cards, show deck statistics and explain a
-picture. With Claude Code, using the same data folder as the web app:
+server over stdio with tools to list decks, search and add cards, show deck statistics, list and mark words and
+explain a picture. With Claude Code, using the same data folder as the web app:
 
 ```
 claude mcp add hondana --env HONDANA_DATA=/path/to/data -- hondana mcp

@@ -114,6 +114,26 @@ fn tools() -> Value {
             &[],
         ),
         tool(
+            "list_words",
+            "List the words the user knows, is learning or ignores, from statuses and cards.",
+            true,
+            json!({ "query": text("Text to look for in the word or its reading"),
+                    "state": { "type": "string", "enum": ["known", "learning", "blacklisted"] },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }),
+            &[],
+        ),
+        tool(
+            "set_word_status",
+            "Set the status of words. \"unknown\" takes a status back, so the cards decide.",
+            false,
+            json!({ "words": text("Words separated by spaces, commas or lines. A line with a \
+                                   tab is one word and its reading."),
+                    "state": { "type": "string",
+                               "enum": ["known", "learning", "blacklisted", "unknown"] } }),
+            &["words", "state"],
+        ),
+        tool(
             "explain_image",
             "Explain a picture of a Japanese page (JPEG, PNG or WebP): text, reading, meaning, \
              grammar and words per bubble. Runs hondana's own agent, so it can take minutes.",
@@ -366,6 +386,18 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
         "search_cards" => search(data, arguments(args)?),
         "add_cards" => add(data, arguments(args)?),
         "deck_stats" => stats(data, arguments(args)?),
+        "list_words" => {
+            let store = Store::open(data)?;
+            Ok(serde_json::to_value(crate::words::list(
+                &store,
+                &arguments(args)?,
+            )?)?)
+        }
+        "set_word_status" => {
+            let store = Store::open(data)?;
+            let changed = crate::words::set(&store, &arguments(args)?)?;
+            Ok(json!({ "changed": changed }))
+        }
         "explain_image" => explain(data, settings, arguments(args)?, cancel),
         _ => bail!("unknown tool"),
     })();
@@ -602,7 +634,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 7);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");
