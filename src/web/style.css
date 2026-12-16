@@ -113,6 +113,7 @@ header.shell {
   .shell .lib[open] .chevron { transform: rotate(90deg) }
   .shell .lib a { min-height: 36px; padding-left: 40px }
   .shell kbd { display: inline; margin-left: auto; font: 12px var(--font); color: var(--soft) }
+  body { font-size: 17px }
   main { padding: 56px 48px 96px }
   h1 { font-size: 38px }
 }

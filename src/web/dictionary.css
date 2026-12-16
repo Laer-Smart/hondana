@@ -21,3 +21,8 @@ h2 rt { color: var(--soft); font-size: .45em; font-weight: 400; }
 .from { margin-top: 10px; }
 .from > small, footer { color: var(--faint); font-size: 12px; }
 footer { margin-top: 32px; }
+/* Entries are for reading: larger than the rest, and lined up on the left. */
+article { font-size: 19px; line-height: 1.7; text-align: left; }
+article rt { font-size: .6em; }
+.from > small, footer { font-size: 14px; }
+.tag { font-size: 14px; }
