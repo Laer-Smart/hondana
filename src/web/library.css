@@ -50,3 +50,11 @@ tr.read td a { color: var(--soft) }
 tr.next td a { font-weight: 600 }
 td .tag { margin: 0 }
 .sentinel { display: flex; justify-content: center; padding: 16px 0 }
+
+.repos, .extensions { list-style: none; margin: 0 0 12px; padding: 0 }
+.repos li, .extensions li { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.repos span, .about-extension { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.about-extension small { display: block; color: var(--soft) }
+.extensions img { flex: none; object-fit: contain }
+.extensions .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px }
+.tools select { min-height: 44px; padding: 0 8px; font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius) }

@@ -1,6 +1,8 @@
 //! A running Manatan's library, read through its REST API, so that manga already followed there
-//! can be read here. Chapters and progress stay in Manatan; adding manga is still done there.
+//! can be read here and new ones added. Chapters and progress stay in Manatan.
 //! Addresses are built from numbers; none that Manatan or a browser hands over is followed.
+
+mod extensions;
 
 use std::time::Duration;
 
@@ -138,10 +140,21 @@ impl Manatan {
             .collect())
     }
 
+    fn about(&self, id: i64, online: bool) -> Result<(Found, Vec<Listed>)> {
+        let online = if online { "?onlineFetch=true" } else { "" };
+        Ok((
+            self.get(&format!("/manga/{id}{online}"))?,
+            self.get(&format!("/manga/{id}/chapters{online}"))?,
+        ))
+    }
+
+    /// What Manatan has stored about a manga, asking its source first if that is wanted or no
+    /// chapters are known yet.
     pub(super) fn manga(&self, id: i64, refresh: bool) -> Result<Manga> {
-        let about: Found = self.get(&format!("/manga/{id}"))?;
-        let online = if refresh { "?onlineFetch=true" } else { "" };
-        let listed: Vec<Listed> = self.get(&format!("/manga/{id}/chapters{online}"))?;
+        let (about, listed) = match self.about(id, refresh) {
+            Ok((_, listed)) if !refresh && listed.is_empty() => self.about(id, true)?,
+            found => found?,
+        };
         Ok(Manga {
             title: about.title,
             author: about.author,
@@ -156,10 +169,19 @@ impl Manatan {
     }
 
     pub(super) fn page(&self, manga: i64, chapter: i64, page: usize) -> Result<Vec<u8>> {
-        self.bytes(
-            &format!("/manga/{manga}/chapter/{chapter}/page/{page}"),
-            MAX_PAGE,
-        )
+        let path = format!("/manga/{manga}/chapter/{chapter}");
+        let picture = format!("{path}/page/{page}");
+        match self.bytes(&picture, MAX_PAGE) {
+            Ok(bytes) => Ok(bytes),
+            // Listing the chapters since may have broken the detail again; see `unwrap_meta`.
+            Err(e) => {
+                if !self.unwrap_meta(&path)? {
+                    return Err(e);
+                }
+                let _ = self.bytes(&format!("{path}/pages"), MAX_ANSWER);
+                self.bytes(&picture, MAX_PAGE)
+            }
+        }
     }
 
     pub(super) fn page_count(&self, manga: i64, chapter: i64) -> Result<usize> {

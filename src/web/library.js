@@ -1,5 +1,5 @@
 // The shelf, search and a manga's page. The address after # is the view:
-// #  #add  #source?s=&q=&p=  #manga?m=      (#read?m=&c= is the reader's old address)
+// #  #add  #extensions  #source?s=&q=&p=  #manga?m=      (#read?m=&c= is the reader's old address)
 const main = document.getElementById('main');
 const BATCH = 100; // chapters drawn at a time
 let visit = 0; // counts views shown, so a slow answer cannot draw over a newer one
@@ -85,7 +85,7 @@ async function library(current) {
   const shelf = await api('');
   if (!current()) return;
   const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }));
-  if (shelf.suwayomi) head.append(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
+  if (shelf.suwayomi || shelf.manatan) head.append(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
   const parts = [head, tabs('manga')];
   if (shelf.error) parts.push(note(shelf.error, 'error'));
   if (shelf.manga.length) {
@@ -108,20 +108,22 @@ async function library(current) {
   } else {
     parts.push(empty('Nothing here yet', 'Put folders of pictures or CBZ files in manga/ in the data folder.'));
   }
-  if (!shelf.suwayomi && !shelf.manatan) parts.push(note('Set HONDANA_SUWAYOMI to a running Suwayomi-Server to add manga from online sources.'));
+  if (!shelf.suwayomi && !shelf.manatan) parts.push(note('Set HONDANA_MANATAN or HONDANA_SUWAYOMI to a running server to add manga from online sources.'));
   main.replaceChildren(...parts);
 }
 
 async function sources(current) {
-  const list = await api('/sources');
+  const found = await api('/sources');
   if (!current()) return;
-  list.sort((a, b) => (a.lang !== 'ja') - (b.lang !== 'ja') || a.name.localeCompare(b.name));
-  main.replaceChildren(
-    back('#', 'Library'),
-    el('h1', { textContent: 'Sources' }),
-    el('ul', { className: 'list' }, ...list.map(s => el('li', {}, el('a', { href: address('source', { s: s.id }) },
-      el('b', { textContent: s.name }), el('span', {}, el('span', { className: 'tag', textContent: s.lang })))))),
-    note('Sources are installed in Suwayomi itself.'));
+  const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Sources' }));
+  if (found.extensions) head.append(el('a', { className: 'button', href: '#extensions', textContent: 'Extensions' }));
+  const parts = [back('#', 'Library'), head];
+  if (found.error) parts.push(note(found.error, 'error'));
+  parts.push(el('ul', { className: 'list' }, ...found.sources.map(s => el('li', {}, el('a', { href: address('source', { s: s.id }) },
+    el('b', { textContent: s.name }), el('span', {}, el('span', { className: 'tag', textContent: s.lang }),
+      s.nsfw ? el('span', { className: 'tag', textContent: '18+' }) : ''))))));
+  if (!found.sources.length) parts.push(empty('No sources', found.extensions ? 'Install an extension first.' : 'Sources are installed in Suwayomi itself.'));
+  main.replaceChildren(...parts);
 }
 
 async function search(current, params) {
@@ -245,7 +247,7 @@ async function manga(current, params, refresh = false) {
     const verb = read === chapters.length ? 'Read again: ' : half || last >= 0 ? 'Continue: ' : 'Start: ';
     actions.append(el('a', { className: 'button primary', href: reader(key, next.id), textContent: verb + next.name }));
   }
-  if (key.startsWith('s:')) {
+  if (key.startsWith('s:') || key.startsWith('m:')) {
     const add = el('button', { type: 'button', textContent: info.inLibrary ? 'Remove from library' : 'Add to library' });
     add.onclick = () => {
       add.disabled = true;
@@ -290,7 +292,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, source: search, manga, novels: novelShelf, anime };
+  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
   });

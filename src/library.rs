@@ -293,29 +293,159 @@ async fn shelf(
     .await
 }
 
-async fn sources(Extension(source): Source) -> Result<Response> {
-    blocking(move || Ok(Json(need(&source)?.sources()?).into_response())).await
+/// A source to search. The id says which server it is in: `s:<id>` or `m:<id>`.
+#[derive(Deserialize, Serialize)]
+struct SourceInfo {
+    id: String,
+    name: String,
+    lang: String,
+    #[serde(default)]
+    nsfw: bool,
+}
+
+/// Every installed source, Japanese ones first. One server failing does not hide the other.
+async fn sources(Extension(source): Source, Extension(manatan): Bridge) -> Result<Response> {
+    blocking(move || {
+        let mut found: Vec<SourceInfo> = Vec::new();
+        let mut error = None;
+        if let Some(source) = source.as_ref() {
+            match source.sources() {
+                Ok(listed) => {
+                    let listed: Vec<SourceInfo> =
+                        serde_json::from_value(listed).map_err(Error::internal)?;
+                    found.extend(listed.into_iter().map(|s| SourceInfo {
+                        id: format!("s:{}", s.id),
+                        ..s
+                    }));
+                }
+                Err(e) => error = Some(e.1),
+            }
+        }
+        if let Some(manatan) = manatan.as_ref() {
+            match manatan.sources() {
+                Ok(listed) => {
+                    found.extend(listed.into_iter().map(|(id, name, lang, nsfw)| SourceInfo {
+                        id: format!("m:{id}"),
+                        name,
+                        lang,
+                        nsfw,
+                    }))
+                }
+                Err(e) => error = Some(e.1),
+            }
+        }
+        found.sort_by_cached_key(|s| (s.lang != "ja", s.name.to_lowercase()));
+        Ok(
+            Json(json!({ "sources": found, "extensions": manatan.is_some(), "error": error }))
+                .into_response(),
+        )
+    })
+    .await
 }
 
 #[derive(Deserialize)]
 struct Search {
     source: String,
+    #[serde(default)]
     query: String,
+    #[serde(default)]
     page: u32,
 }
 
-async fn search(Extension(source): Source, Json(search): Json<Search>) -> Result<Response> {
+async fn search(
+    Extension(source): Source,
+    Extension(manatan): Bridge,
+    Json(search): Json<Search>,
+) -> Result<Response> {
     blocking(move || {
-        number_long(&search.source)?;
-        let (manga, more) = need(&source)?.search(&search.source, &search.query, search.page)?;
+        let (manga, more) = match search.source.split_once(':') {
+            Some(("s", id)) => {
+                id.parse::<i64>().map_err(|_| Error::not_found())?;
+                need(&source)?.search(id, &search.query, search.page)?
+            }
+            Some(("m", id)) => bridge(&manatan)?.search(id, &search.query, search.page)?,
+            _ => return Err(Error::not_found()),
+        };
         Ok(Json(json!({ "manga": manga, "more": more })).into_response())
     })
     .await
 }
 
-fn number_long(text: &str) -> Result<()> {
-    text.parse::<i64>().map_err(|_| Error::not_found())?;
-    Ok(())
+fn extending(manatan: &Option<Manatan>) -> Result<&Manatan> {
+    manatan.as_ref().ok_or_else(|| {
+        Error(
+            StatusCode::NOT_FOUND,
+            "set HONDANA_MANATAN to manage extensions".into(),
+        )
+    })
+}
+
+/// The repositories added in Manatan, and the extensions they and Manatan offer.
+async fn extensions(Extension(manatan): Bridge) -> Result<Response> {
+    blocking(move || {
+        let manatan = extending(&manatan)?;
+        Ok(Json(json!({
+            "repos": manatan.repositories()?, "extensions": manatan.extensions(false)?
+        }))
+        .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+enum Change {
+    /// Asks the repositories what they offer now.
+    Refresh,
+    Install {
+        id: String,
+    },
+    Update {
+        id: String,
+    },
+    Uninstall {
+        id: String,
+    },
+}
+
+async fn change_extension(
+    Extension(manatan): Bridge,
+    Json(change): Json<Change>,
+) -> Result<Response> {
+    blocking(move || {
+        let manatan = extending(&manatan)?;
+        match change {
+            Change::Refresh => drop(manatan.extensions(true)?),
+            Change::Install { id } => manatan.change_extension("install", &id)?,
+            Change::Update { id } => manatan.change_extension("update", &id)?,
+            Change::Uninstall { id } => manatan.change_extension("uninstall", &id)?,
+        }
+        Ok(StatusCode::NO_CONTENT.into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    url: String,
+    add: bool,
+}
+
+async fn repos(Extension(manatan): Bridge, Json(repo): Json<Repository>) -> Result<Response> {
+    blocking(move || {
+        let repos = extending(&manatan)?.set_repository(&repo.url, repo.add)?;
+        Ok(Json(json!({ "repos": repos })).into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Icon {
+    apk: String,
+}
+
+async fn icon(Extension(manatan): Bridge, Query(icon): Query<Icon>) -> Result<Response> {
+    blocking(move || picture(extending(&manatan)?.icon(&icon.apk)?).map(image_response)).await
 }
 
 #[derive(Deserialize)]
@@ -348,12 +478,17 @@ struct Add {
     add: bool,
 }
 
-async fn add(Extension(source): Source, Json(add): Json<Add>) -> Result<Response> {
+async fn add(
+    Extension(source): Source,
+    Extension(manatan): Bridge,
+    Json(add): Json<Add>,
+) -> Result<Response> {
     blocking(move || {
-        let Key::Suwayomi(id) = Key::parse(&add.key)? else {
-            return Err(Error::not_found());
-        };
-        need(&source)?.set_in_library(id, add.add)?;
+        match Key::parse(&add.key)? {
+            Key::Suwayomi(id) => need(&source)?.set_in_library(id, add.add)?,
+            Key::Manatan(id) => bridge(&manatan)?.set_in_library(id, add.add)?,
+            Key::Local(_) => return Err(Error::not_found()),
+        }
         Ok(StatusCode::NO_CONTENT.into_response())
     })
     .await
@@ -384,8 +519,10 @@ async fn open(
             }
             Key::Manatan(id) => {
                 let manatan = bridge(&manatan)?;
+                // Listing before fetching pages; see `Manatan::unwrap_meta`.
+                let manga = manatan.manga(id, false)?;
                 let pages = manatan.page_count(id, number(&open.chapter)?)?;
-                opened(manatan.manga(id, false)?, &open.chapter, pages)?
+                opened(manga, &open.chapter, pages)?
             }
         };
         Ok(Json(chapter).into_response())
@@ -500,6 +637,16 @@ fn routes(source: Option<Suwayomi>, manatan: Option<Manatan>) -> Router<Shared> 
         .route("/api/library/search", post(search))
         .route("/api/library/manga", post(manga))
         .route("/api/library/add", post(add))
+        .route(
+            "/api/library/extensions",
+            get(extensions).post(change_extension),
+        )
+        .route("/api/library/extensions/icon", get(icon))
+        .route("/api/library/repos", post(repos))
+        .route(
+            "/extensions.js",
+            get(|| async { file("text/javascript", include_str!("web/extensions.js")) }),
+        )
         .route("/api/library/open", post(open))
         .route("/api/library/progress", post(progress))
         .route("/api/library/cover", get(cover))

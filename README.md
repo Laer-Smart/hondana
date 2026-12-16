@@ -145,7 +145,18 @@ manga/A Single Volume.cbz
 marks and reading positions of these manga are kept in Suwayomi.
 
 While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
-you follow there. Chapters and progress stay in Manatan, and new manga are still added there.
+you follow there and add new ones: **Add manga** searches its installed sources, Japanese first.
+Chapters and progress stay in Manatan. Under **Extensions** you can add a repository link, and
+install, update and remove extensions. hondana ships with no repository and suggests none.
+Extensions run code on your Manatan, so only add repositories you trust.
+
+Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/search`
+(`{"source", "query", "page"}`), `POST /api/library/add` (`{"key", "add"}`),
+`POST /api/library/manga` (`{"key", "refresh": true}` to fetch new chapters),
+`GET /api/library/extensions`, `POST /api/library/extensions`
+(`{"action": "install" | "update" | "uninstall", "id"}` or `{"action": "refresh"}`) and
+`POST /api/library/repos` (`{"url", "add"}`).
+
 The same Manatan recognises the text on a page, which the reader needs for tapping words. With
 its `lens` engine the page picture is sent to Google Lens.
 
