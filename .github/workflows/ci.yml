@@ -59,7 +59,7 @@ jobs:
           base=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\..*/\1/p' Cargo.toml)
           name="hondana-$base.$GITHUB_RUN_NUMBER-${{ matrix.name }}"
           mkdir -p "$name" dist
-          cp LICENSE README.md "$name/"
+          cp LICENSE NOTICE README.md "$name/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/${{ matrix.target }}/release/hondana.exe "$name/"
             7z a "dist/$name.zip" "$name"

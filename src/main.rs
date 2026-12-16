@@ -2,6 +2,7 @@ mod ai;
 mod anime;
 mod cards_api;
 mod dictionary;
+mod gate;
 mod library;
 mod manatan;
 mod novels;
@@ -31,7 +32,8 @@ environment:
   HONDANA_AGENT     agent CLI that explains pages (default claude)
   HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)
   HONDANA_SUWAYOMI  address of a Suwayomi-Server, for manga from online sources
-  HONDANA_MANATAN   address of a Manatan, for its followed manga and text recognition";
+  HONDANA_MANATAN   address of a Manatan, for its followed manga and text recognition
+  HONDANA_LENS      on: send page pictures to Google Lens to recognise their text";
 
 fn data_dir() -> PathBuf {
     std::env::var_os("HONDANA_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from)

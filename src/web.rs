@@ -289,6 +289,7 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
         .route("/media/{name}", get(media))
         .merge(crate::cards_api::router())
         .merge(crate::dictionary::router())
+        .merge(crate::gate::router())
         .merge(crate::library::router())
         .merge(crate::novels::router())
         .merge(crate::progress::router())

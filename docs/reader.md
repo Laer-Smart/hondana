@@ -32,7 +32,7 @@ JSON. `m`, `c`, `p` are the library's manga key, chapter id and page number. Eve
 
 `GET /api/read/page?m=&c=&p=`
 ```
-{ "state": "ready" | "unavailable",     // unavailable: no OCR set up, or it failed
+{ "state": "ready" | "unavailable",     // unavailable: OCR turned off, or it failed
   "bubbles": [ { "box": [..], "vertical": true, "text": "懐かしいー",
       "tokens": [ { "text": "懐かしい",   // tokens cover `text` in order, without newlines
                     "term": "懐かしい",   // dictionary form, or null

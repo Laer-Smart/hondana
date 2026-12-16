@@ -216,6 +216,35 @@ pub(super) fn page(data: &Path, series: &str, chapter: &str, page: usize) -> Res
     read_page(&chapter_path(data, series, chapter)?, page)
 }
 
+/// `<volume>.<extension>` next to a chapter's folder or archive, if it is there, and the
+/// page's name inside the volume.
+pub(super) fn beside(
+    data: &Path,
+    series: &str,
+    chapter: &str,
+    page: usize,
+    extension: &str,
+) -> Option<(PathBuf, String)> {
+    let path = chapter_path(data, series, chapter).ok()?;
+    let name = path.file_name()?.to_str()?;
+    // `Vol. 1` is a folder's whole name; `Vol. 1.cbz` loses the `.cbz`.
+    let stem = if path.is_file() {
+        title(name)
+    } else {
+        name.to_owned()
+    };
+    let file = path.with_file_name(format!("{stem}.{extension}"));
+    if !file.is_file() {
+        return None;
+    }
+    let pages = if path.is_dir() {
+        loose_pages(&path)
+    } else {
+        archive(&path).ok()?.1
+    };
+    Some((file, pages.into_iter().nth(page)?))
+}
+
 /// `cover.*` in the series folder, or else the first page.
 pub(super) fn cover(data: &Path, series: &str) -> Result<Vec<u8>> {
     let path = series_path(data, series)?;

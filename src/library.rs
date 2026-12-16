@@ -146,6 +146,21 @@ pub(crate) fn picture_of(
     page_image(data, source.as_ref(), manatan.as_ref(), &key, chapter, page)
 }
 
+/// For a page of a local manga: the file with this extension beside its volume, if there is
+/// one, and the name of the page's picture.
+pub(crate) fn beside(
+    data: &std::path::Path,
+    key: &str,
+    chapter: &str,
+    page: usize,
+    extension: &str,
+) -> Option<(PathBuf, String)> {
+    match Key::parse(key).ok()? {
+        Key::Local(series) => local::beside(data, &series, chapter, page, extension),
+        _ => None,
+    }
+}
+
 /// Only what looks like a raster picture is passed on, whatever its name or sender says.
 pub(crate) fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let kind = match bytes.as_slice() {

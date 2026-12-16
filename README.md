@@ -103,6 +103,7 @@ dictionaries and pictures inside dictionaries are not supported yet.
 | `HONDANA_DATA` | Data folder | `./data` |
 | `HONDANA_LISTEN` | Address to serve on | `127.0.0.1:4600` |
 | `HONDANA_PASSWORD` | Password (any user name). Required to listen beyond this machine | none |
+| `HONDANA_LENS` | `on` to send page pictures to Google Lens to recognise their text | off |
 | `HONDANA_SUWAYOMI` | Address of a Suwayomi-Server, such as `http://127.0.0.1:4567` | none |
 
 The password is sent with HTTP basic authentication, so put HTTPS in front (Caddy, a tunnel)
@@ -140,10 +141,26 @@ the sentence and the bubble. "Explain this page" asks Claude for each bubble's t
 grammar and what its words mean there; a bubble can be saved as a sentence card. Hold a bubble to
 open the whole of it. A chapter ends with the words you collected and a short review.
 
-It needs two things: a Japanese–English dictionary
-([Jitendex](https://jitendex.org), CC BY-SA 4.0, imported with `hondana import dictionary <zip>`)
-and, for now, a Manatan at `HONDANA_MANATAN` to recognise the text on the page. The design and
-API are in [docs/reader.md](docs/reader.md).
+It needs a Japanese–English dictionary ([Jitendex](https://jitendex.org), CC BY-SA 4.0,
+imported with `hondana import dictionary <zip>`). The design and API are in
+[docs/reader.md](docs/reader.md).
+
+### Text on the page
+
+hondana sends nothing to Google unless you ask it to. With `HONDANA_LENS=on` it sends the
+pictures of the pages you read, and the next couple prepared ahead, to Google Lens to recognise
+their text. Lens is not an official API and may stop working.
+
+hondana takes the text from the first of these that applies:
+
+1. A [Mokuro](https://github.com/kha-white/mokuro) file beside a manga of your own, with the
+   volume's name (`manga/A Series/Volume 1.mokuro` for `Volume 1/` or `Volume 1.cbz`). It is
+   read on your machine.
+2. A Manatan at `HONDANA_MANATAN`, if set. It is asked for its `lens` engine, so the picture
+   still goes to Google, and `HONDANA_LENS` does not change that.
+3. Google Lens directly, if `HONDANA_LENS=on`. JPEG, PNG and WebP pages only.
+
+Each page is recognised once and kept.
 
 ## Manga
 
@@ -179,8 +196,7 @@ Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/sea
 (`{"action": "install" | "update" | "uninstall", "id"}` or `{"action": "refresh"}`) and
 `POST /api/library/repos` (`{"url", "add"}`).
 
-The same Manatan recognises the text on a page, which the reader needs for tapping words. With
-its `lens` engine the page picture is sent to Google Lens.
+The same Manatan recognises the text on a page (see "Text on the page" above).
 
 ## Anime
 
@@ -206,10 +222,10 @@ In the order needed to stop using Manatan:
 - [x] Known-word status, set while reading
 - [ ] Bring known words over from Manatan
 - [x] Photographing a printed page
-- [ ] OCR without a running Manatan
+- [x] OCR without a running Manatan (Mokuro files, or Google Lens)
 - [x] Manga library and reader, with online sources through Suwayomi-Server
 - [x] Anime with subtitles
-- [ ] Novels, if they turn out to be needed
+- [x] Novels
 
 ## Running it on a server
 
@@ -218,4 +234,4 @@ new cards from a Manatan on the same machine while you still use it. Cards delet
 
 ## License
 
-MIT
+MIT. Code adapted from other projects is listed in [NOTICE](NOTICE).
