@@ -49,12 +49,45 @@ function tile(manga, badge, said) {
   return el('li', {}, link);
 }
 
+const KINDS = { manga: ['Manga', '#'], novels: ['Light novels', '#novels'], anime: ['Anime', '#anime'] };
+
+// Marks the kind on show, in the sidebar and in the tabs.
+function tabs(kind) {
+  for (const link of document.querySelectorAll('.lib a[data-kind]')) {
+    if (link.dataset.kind === kind) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  const nav = el('nav', { className: 'tabs', ariaLabel: 'Library' }, ...Object.entries(KINDS).map(([name, [text, href]]) => {
+    const link = el('a', { href, textContent: text });
+    if (name === kind) link.setAttribute('aria-current', 'page');
+    return link;
+  }));
+  return nav;
+}
+
+// Light novels and anime are only listed: hondana cannot read or play them yet.
+async function other(current, kind) {
+  const found = await api('/other?' + new URLSearchParams({ kind }));
+  if (!current()) return;
+  const [title] = KINDS[kind];
+  const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs(kind)];
+  const cannot = 'hondana cannot ' + (kind === 'anime' ? 'play anime' : 'read light novels') + ' yet.';
+  if (found.error) parts.push(note(found.error, 'error'));
+  if (found.items.length) {
+    parts.push(note(cannot + ' These are in your Manatan:'), el('ul', {}, ...found.items.map(name => el('li', { textContent: name }))));
+    if (found.open) parts.push(el('a', { className: 'button', href: found.open, textContent: 'Open in Manatan' }));
+  } else {
+    parts.push(empty('No ' + title.toLowerCase(), cannot));
+  }
+  main.replaceChildren(...parts);
+}
+
 async function library(current) {
   const shelf = await api('');
   if (!current()) return;
   const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }));
   if (shelf.suwayomi) head.append(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
-  const parts = [head];
+  const parts = [head, tabs('manga')];
   if (shelf.error) parts.push(note(shelf.error, 'error'));
   if (shelf.manga.length) {
     const tiles = shelf.manga.map(m => ({ name: plain(m.title), node: tile(m, m.unread || '', m.unread + ' unread') }));
@@ -258,7 +291,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, source: search, manga };
+  const views = { add: sources, source: search, manga, novels: c => other(c, 'novels'), anime: c => other(c, 'anime') };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
   });

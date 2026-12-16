@@ -185,3 +185,12 @@
   if (!/Mac|iPhone|iPad/.test(navigator.platform)) for (const key of document.querySelectorAll('[data-palette] kbd')) key.textContent = 'Ctrl K';
   window.hondanaPalette = { open };
 })();
+
+// The sidebar's Library group stays as it was left.
+{
+  const group = document.querySelector('details.lib');
+  if (group) {
+    group.open = localStorage.getItem('library-group') !== 'closed';
+    group.addEventListener('toggle', () => localStorage.setItem('library-group', group.open ? 'open' : 'closed'));
+  }
+}

@@ -293,6 +293,32 @@ async fn shelf(
     .await
 }
 
+#[derive(Deserialize)]
+struct Other {
+    kind: String,
+}
+
+async fn other(Extension(manatan): Bridge, Query(other): Query<Other>) -> Result<Response> {
+    blocking(move || {
+        let anime = match other.kind.as_str() {
+            "anime" => true,
+            "novels" => false,
+            _ => return Err(Error::not_found()),
+        };
+        let (items, error) = match manatan.as_ref().as_ref().map(|m| m.others(anime)) {
+            Some(Ok(items)) => (items, None),
+            Some(Err(e)) => (Vec::new(), Some(e.1)),
+            None => (Vec::new(), None),
+        };
+        // Where this install shows Manatan's own pages, if it does.
+        let open = std::env::var("HONDANA_MANATAN_PAGES")
+            .ok()
+            .filter(|_| !items.is_empty());
+        Ok(Json(json!({ "items": items, "error": error, "open": open })).into_response())
+    })
+    .await
+}
+
 async fn sources(Extension(source): Source) -> Result<Response> {
     blocking(move || Ok(Json(need(&source)?.sources()?).into_response())).await
 }
@@ -496,6 +522,7 @@ fn routes(source: Option<Suwayomi>, manatan: Option<Manatan>) -> Router<Shared> 
             get(|| async { file("text/css", include_str!("web/library.css")) }),
         )
         .route("/api/library", get(shelf))
+        .route("/api/library/other", get(other))
         .route("/api/library/sources", get(sources))
         .route("/api/library/search", post(search))
         .route("/api/library/manga", post(manga))

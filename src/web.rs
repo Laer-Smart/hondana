@@ -247,6 +247,42 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
                 )
             }),
         )
+        .route(
+            "/manifest.webmanifest",
+            get(|| async {
+                text(
+                    "application/manifest+json",
+                    include_str!("web/manifest.webmanifest"),
+                )
+            }),
+        )
+        .route(
+            "/icon-192.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    include_bytes!("web/icon-192.png").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/icon-512.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    include_bytes!("web/icon-512.png").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/icon-maskable-512.png",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    include_bytes!("web/icon-maskable-512.png").as_slice(),
+                )
+            }),
+        )
         .route("/api/decks", get(decks))
         .route("/api/decks/{id}/next", get(next_card))
         .route("/api/cards/{id}/review", post(review))

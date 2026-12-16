@@ -82,6 +82,10 @@ header.shell {
 .shell nav a[aria-current=page] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink) }
 .shell .find { flex: 0 0 56px; order: 1; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none }
 .shell kbd { display: none }
+.shell .lib { display: none }
+.tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--line) }
+.tabs a { min-height: 44px; display: flex; align-items: center; padding: 0 10px; color: var(--soft); text-decoration: none }
+.tabs a[aria-current=page] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink) }
 
 /* ... and a sidebar on wide screens. */
 @media (min-width: 860px) {
@@ -100,6 +104,14 @@ header.shell {
   .shell .find { order: 1 }
   .shell nav a:hover, .shell .find:hover { background: var(--hover) }
   .shell nav a[aria-current=page] { background: var(--hover); box-shadow: none; font-weight: 600 }
+  .shell .lib-link { display: none }
+  .shell .lib { display: block }
+  .shell .lib summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; font-size: 14px; font-weight: 500; color: var(--soft); border-radius: var(--radius); cursor: pointer; list-style: none }
+  .shell .lib summary::-webkit-details-marker { display: none }
+  .shell .lib summary:hover { background: var(--hover) }
+  .shell .lib .chevron { margin-left: auto; width: 16px; height: 16px }
+  .shell .lib[open] .chevron { transform: rotate(90deg) }
+  .shell .lib a { min-height: 36px; padding-left: 40px }
   .shell kbd { display: inline; margin-left: auto; font: 12px var(--font); color: var(--soft) }
   main { padding: 56px 48px 96px }
   h1 { font-size: 38px }

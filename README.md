@@ -1,4 +1,4 @@
-# <img src="src/web/icon.svg" width="44" alt=""> hondana
+# hondana
 
 <img src="docs/banner.svg" alt="A surprised girl with glasses in a long aisle of manga shelves">
 
