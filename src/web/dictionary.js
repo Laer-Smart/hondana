@@ -59,7 +59,13 @@ input.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); form.requestSubmit(); }
 });
 
-input.focus();
+const asked_for = new URLSearchParams(location.search).get('q');
+if (asked_for) {
+  input.value = asked_for.slice(0, 400);
+  show();
+} else {
+  input.focus();
+}
 fetch('api/dictionaries').then(r => r.json()).then(({ dictionaries, general }) => {
   document.getElementById('notice').hidden = general;
   if (dictionaries.length) document.getElementById('sources').textContent = 'Dictionaries: ' + dictionaries.join(', ');

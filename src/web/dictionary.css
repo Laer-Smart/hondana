@@ -1,9 +1,5 @@
 * { box-sizing: border-box; }
-body { margin: 0; -webkit-text-size-adjust: 100%; touch-action: manipulation; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--font); }
 a { color: inherit; text-decoration-color: var(--faint); text-underline-offset: 2px; }
-header { padding: 10px 16px; font-size: 14px; }
-header a { color: var(--soft); text-decoration: none; }
-main { max-width: 640px; margin: 0 auto; padding: 8px 16px calc(48px + env(safe-area-inset-bottom)); }
 h1 { margin: 16px 0; font-size: 34px; line-height: 1.2; }
 #notice { margin-bottom: 16px; padding: 4px 14px; border-radius: var(--radius); background: var(--panel); }
 pre { overflow-x: auto; font-size: 13px; }
