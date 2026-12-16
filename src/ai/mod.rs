@@ -11,6 +11,7 @@ mod pages;
 pub(crate) mod speech;
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
 use axum::body::Bytes;
@@ -23,7 +24,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub use agent::Settings;
+pub(crate) use agent::{Bubble as Explained, Explanation, Grammar};
 pub use pages::Options;
+pub(crate) use pages::{hash, write};
 
 use crate::web::{Failure, Shared};
 
@@ -32,6 +35,22 @@ pub fn submit(data: &Path, picture: &[u8], options: Options) -> Result<String> {
     let id = pages::add(data, picture)?;
     pages::start(data, Settings::from_env(), &id, options)?;
     Ok(id)
+}
+
+/// Run the agent on one picture. Waits while any other run is going on.
+pub(crate) fn explain(
+    data: &Path,
+    settings: &Settings,
+    image: &Path,
+    context: &str,
+) -> Result<Explanation> {
+    std::fs::create_dir_all(data.join("ai"))?;
+    let one_at_a_time = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(data.join("ai/agent.lock"))?;
+    one_at_a_time.lock()?;
+    agent::run(settings, image, context, &AtomicBool::new(false))
 }
 
 fn asset(kind: &'static str, body: &'static str) -> Response {

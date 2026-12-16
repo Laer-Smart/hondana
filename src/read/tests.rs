@@ -21,6 +21,7 @@ use crate::dictionary::Token;
 struct Fakes {
     manatan: Option<String>,
     voicevox: Option<String>,
+    agent: Option<String>,
 }
 
 static FAKES: LazyLock<Mutex<HashMap<PathBuf, Fakes>>> = LazyLock::new(Mutex::default);
@@ -28,6 +29,12 @@ static FAKES: LazyLock<Mutex<HashMap<PathBuf, Fakes>>> = LazyLock::new(Mutex::de
 pub(super) fn services(data: &Path) -> (Option<String>, Option<String>) {
     let fakes = FAKES.lock().unwrap().get(data).cloned().unwrap_or_default();
     (fakes.manatan, fakes.voicevox)
+}
+
+/// The made-up agent, or a command that does not exist: tests never run a real one.
+pub(super) fn agent(data: &Path) -> String {
+    let fakes = FAKES.lock().unwrap().get(data).cloned().unwrap_or_default();
+    fakes.agent.unwrap_or_else(|| "hondana-no-agent".into())
 }
 
 /// Cuts text with a handful of made-up dictionary entries.
@@ -159,6 +166,9 @@ impl Server {
                 )
                 .route("/synthesis", post(|| async { "RIFF made up sound" }));
             fakes.voicevox = Some(listen(voicevox).await);
+        }
+        if with_fakes {
+            fakes.agent = Some(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-agent.sh").into());
         }
         FAKES.lock().unwrap().insert(dir.clone(), fakes);
 
@@ -371,7 +381,13 @@ async fn without_ocr_or_when_it_fails() {
 #[tokio::test(flavor = "multi_thread")]
 async fn other_sites_cannot_change_anything() {
     let server = Server::start("sites", false).await;
-    for path in ["/api/read/word", "/api/read/collect", "/api/read/seen"] {
+    for path in [
+        "/api/read/word",
+        "/api/read/collect",
+        "/api/read/seen",
+        "/api/read/sentence",
+        "/api/read/explain",
+    ] {
         let plain = server.send(path, &[("content-type", "text/plain")], Some("{}"));
         assert_eq!(plain.status, 415, "{path}");
         for header in [
@@ -382,4 +398,79 @@ async fn other_sites_cannot_change_anything() {
             assert_eq!(server.send(path, &headers, Some("{}")).status, 403);
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explaining_a_page() {
+    let server = Server::start("explain", true).await;
+    let state = "/api/read/explain?m=l:Made%20up&c=1&p=0";
+    assert_eq!(server.get(state).json()["state"], "none");
+    assert_eq!(server.get(PAGE).json()["summary"], Value::Null);
+
+    let settled = |path: &str| {
+        for _ in 0..500 {
+            let answer = server.get(path).json();
+            if answer["state"] != "working" {
+                return answer;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("still working");
+    };
+    let ask = |p: usize, title: &str| {
+        let body = json!({ "m": "l:Made up", "c": "1", "p": p, "title": title });
+        server.post("/api/read/explain", body).json()["state"].clone()
+    };
+    // There is no second page, so this one fails and says why.
+    assert_eq!(ask(1, "READER"), "working");
+    let failed = settled("/api/read/explain?m=l:Made%20up&c=1&p=1");
+    assert_eq!(failed["state"], "error");
+    assert!(failed["error"].is_string());
+
+    assert_eq!(ask(0, "READER"), "working");
+    assert_eq!(settled(state)["state"], "done");
+    assert_eq!(ask(0, "READER"), "done");
+
+    let page = server.get(PAGE).json();
+    assert_eq!(page["summary"], "Someone remembers a book.");
+    let bubble = &page["bubbles"][0];
+    // The agent read one character differently from the scan.
+    assert_eq!(bubble["text"], "懐かしい本だ。");
+    assert_eq!(bubble["explained"]["corrected"], true);
+    assert_eq!(bubble["explained"]["meaning"], "That book takes me back.");
+    assert_eq!(bubble["explained"]["grammar"][0]["pattern"], "だ");
+    assert_eq!(bubble["tokens"][1]["here"], "this volume");
+    assert_eq!(bubble["tokens"][1]["ruby"], json!([["本", "ほん"]]));
+    assert_eq!(bubble["saved"], false);
+
+    let stale =
+        json!({ "m": "l:Made up", "c": "1", "p": 0, "bubble": 0, "token": 1, "text": "は" });
+    assert_eq!(server.post("/api/read/collect", stale).status, 409);
+    let word = json!({ "m": "l:Made up", "c": "1", "p": 0, "bubble": 0, "token": 1, "text": "本" });
+    assert_eq!(server.post("/api/read/collect", word).status, 200);
+    let sentence = json!({ "m": "l:Made up", "c": "1", "p": 0, "bubble": 0 });
+    let made = server.post("/api/read/sentence", sentence.clone()).json();
+    assert_eq!(made, json!({ "existed": false }));
+    let again = server.post("/api/read/sentence", sentence).json();
+    assert_eq!(again, json!({ "existed": true }));
+    assert_eq!(server.get(PAGE).json()["bubbles"][0]["saved"], true);
+
+    let cards = server.get("/api/v1/srs/cards").json();
+    let fields: Vec<String> = cards
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| {
+            server
+                .get(&format!("/api/v1/srs/cards/{}/note", card["id"]))
+                .json()["fields"]
+                .to_string()
+        })
+        .collect();
+    assert_eq!(fields.len(), 2);
+    let all = fields.join("\n");
+    assert!(all.contains("this volume<br>book"));
+    assert!(all.contains("That book takes me back."));
+    assert!(all.contains("<b>だ</b> states it"));
+    assert!(!all.contains("<script>"));
 }

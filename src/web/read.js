@@ -26,7 +26,7 @@ const overrides = new Map();  // word -> status set here, newer than any answer 
 const collected = new Set();  // words saved in this chapter
 const unmarked = new Map();   // what a word was before "Know it", to go back to
 
-const settings = { marks: true, guess: true, zones: true };
+const settings = { marks: true, guess: true, zones: true, explain: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('hondana.reader')) || {}); } catch { /* defaults */ }
 function remember(name, value) {
   settings[name] = value;
@@ -173,6 +173,8 @@ async function prepare(index, mine) {
   if (data && shown?.index === index) {
     drawInk(true);
     tally();
+    drawExplain();
+    autoExplain(index, mine);
   }
   for (const ahead of [index + 1, index + 2]) {
     if (mine !== visit) return;
@@ -293,6 +295,7 @@ function turnTo(to, direction = 0) {
     fit();
     if (analysis.get(target)?.data) drawInk(false);
     tally();
+    drawExplain();
     prepare(target, mine);
     save(target);
     seen(target, mine);
@@ -350,6 +353,7 @@ function chromeState() {
   slider.value = at;
   $('line').firstChild.style.width = (at / info.pages) * 100 + '%';
   tally();
+  drawExplain();
 }
 
 function tally() {
@@ -383,6 +387,7 @@ function applySettings() {
     onclick: () => {
       remember(name, !settings[name]);
       applySettings();
+      if (name === 'explain' && shown) autoExplain(shown.index, visit);
       $('settings').querySelector('[data-name="' + name + '"]').focus();
     },
   }, el('span', {}, label, el('small', { textContent: hint })), el('span', { className: 'switch' }));
@@ -390,6 +395,7 @@ function applySettings() {
     ['marks', 'Highlighter marks', 'Blue is new, yellow is learning'],
     ['guess', 'Guess first', 'Cover reading and meaning until tapped'],
     ['zones', 'Tap edges to turn', 'Left goes on, right goes back'],
+    ['explain', 'Explain pages as I read', 'Uses your Claude plan, about 30 s a page'],
   ].map(([name, label, hint]) => {
     const node = option(name, label, hint);
     node.dataset.name = name;
@@ -413,6 +419,180 @@ function showKeys() {
   if (!box.open) box.showModal();
 }
 
+// ---------- Explaining a page ----------
+
+let job = null;              // {index, chapter, since}: the one run being waited for
+const failures = new Map();  // chapter and page -> why it could not be explained
+const jobKey = index => chapter + '\n' + index;
+const dataOf = index => analysis.get(index)?.data;
+
+async function explain(index, auto = false) {
+  if (job) {
+    if (!auto && !(job.index === index && job.chapter === chapter)) toast('Another page is being explained. Try again soon.');
+    return;
+  }
+  const mine = job = { index, chapter, since: Date.now() };
+  failures.delete(jobKey(index));
+  drawExplain();
+  redrawSheet();
+  let state;
+  try {
+    ({ state } = await request('api/read/explain', { m: key, c: mine.chapter, p: index, title: info.title }));
+  } catch {
+    return finishJob(mine, 'The page could not be explained. Try again.', auto);
+  }
+  if (state === 'busy') {
+    job = null;
+    drawExplain();
+    redrawSheet();
+    if (!auto) return toast('Another page is being explained. Try again soon.');
+    const at = visit;
+    return void setTimeout(() => autoExplain(index, at), 5000);
+  }
+  let misses = 0;
+  const poll = async () => {
+    let answer;
+    try {
+      answer = await request('api/read/explain?' + new URLSearchParams({ m: key, c: mine.chapter, p: index }));
+      misses = 0;
+    } catch {
+      if (++misses > 4) return finishJob(mine, 'Lost touch with the server.', auto);
+    }
+    if (!answer || answer.state === 'working') {
+      drawExplain();
+      return void setTimeout(poll, 2000);
+    }
+    finishJob(mine, answer.state === 'done' ? null : answer.error || 'The page could not be explained.', auto);
+  };
+  if (state === 'done') finishJob(mine, null, auto);
+  else setTimeout(poll, 1000);
+}
+
+async function finishJob(mine, error, auto) {
+  if (error) failures.set(mine.chapter + '\n' + mine.index, error);
+  if (!error && mine.chapter === chapter) await reload(mine.index);
+  job = null;
+  drawExplain();
+  redrawSheet();
+  if (error) toast(error, false, 4500);
+  else if (!auto) toast('Page ' + (mine.index + 1) + ' is explained.', true);
+  // The reader may have gone on while this one ran.
+  if (shown) autoExplain(shown.index, visit);
+}
+
+// Only the page being looked at, after a moment on it, so that flicking through costs nothing.
+function autoExplain(index, mine) {
+  if (!settings.explain) return;
+  setTimeout(() => {
+    const data = dataOf(index);
+    if (mine !== visit || shown?.index !== index || document.hidden || !settings.explain) return;
+    if (job || failures.has(jobKey(index)) || !data?.bubbles.length || data.summary !== null) return;
+    explain(index, true);
+  }, 1500);
+}
+
+// The page again, now with what the agent said. The old answer serves until the new one is here.
+async function reload(index) {
+  const map = analysis;
+  const data = await request('api/read/page?' + where({ p: index })).catch(() => null);
+  if (!data || map !== analysis || !map.has(index)) return;
+  if (data.state !== 'ready') data.bubbles = [];
+  applyOverrides(data);
+  const before = map.get(index).data;
+  map.set(index, { data, promise: Promise.resolve(data) });
+  if (shown?.index !== index) return;
+  if (selected && selected.token !== null) {
+    const text = before?.bubbles[selected.bubble]?.tokens[selected.token]?.text;
+    const at = data.bubbles[selected.bubble]?.tokens.findIndex(t => t.text === text && t.term) ?? -1;
+    selected.token = at < 0 ? null : at;
+  }
+  if (selected && !data.bubbles[selected.bubble]) closeSheet(false);
+  drawInk(false);
+  tally();
+}
+
+function explainButton(index) {
+  const running = job && job.index === index && job.chapter === chapter;
+  const node = el('button', { type: 'button', className: 'more explain', disabled: !!running },
+    running ? 'Explaining… ' + Math.round((Date.now() - job.since) / 1000) + ' s' : 'Explain this page');
+  node.onclick = () => explain(index);
+  return node;
+}
+
+// The line in the bottom bar, and the thin progress line that shows with the bars away.
+function drawExplain() {
+  $('line').classList.toggle('working', !!job);
+  const node = $('explain');
+  const data = shown && dataOf(shown.index);
+  if (!data || data.state !== 'ready' || !data.bubbles.length || page !== shown.index) return node.replaceChildren();
+  if (data.summary !== null) {
+    if (node.dataset.page !== jobKey(shown.index) || !node.querySelector('details')) {
+      node.replaceChildren(fold('What happens on this page', el('p', { textContent: data.summary })));
+    }
+  } else if (job && job.index !== shown.index) {
+    node.replaceChildren(el('p', { className: 'note', textContent: 'Explaining page ' + (job.index + 1) + '…' }));
+  } else {
+    const failed = failures.get(jobKey(shown.index));
+    node.replaceChildren(failed ? el('p', { className: 'note', textContent: failed }) : '', explainButton(shown.index));
+  }
+  node.dataset.page = jobKey(shown.index);
+}
+
+const fold = (title, ...body) => el('details', { className: 'fold' }, el('summary', { textContent: title }), ...body);
+
+// What goes with a bubble: its translation and grammar, folded, and its own card.
+function bubbleExtras(b, wholeButton) {
+  const e = b.explained;
+  const save = el('button', { type: 'button', className: 'more', id: 'save-sentence', disabled: b.saved },
+    icon(b.saved ? 'check' : 'plus'), b.saved ? 'In deck' : 'Sentence card');
+  save.onclick = () => saveSentence(b, selected.bubble);
+  return el('div', { className: 'extras' },
+    e?.meaning ? fold('Translation', el('p', { textContent: e.meaning })) : null,
+    e?.grammar.length ? fold('Grammar', el('dl', {}, ...e.grammar.flatMap(g => [el('dt', { lang: 'ja', textContent: g.pattern }), el('dd', { textContent: g.note })]))) : null,
+    e?.corrected ? el('p', { className: 'note', textContent: 'The text was corrected from the scan.' }) : null,
+    el('div', { className: 'bubble-acts' }, save,
+      wholeButton ? el('button', { type: 'button', className: 'more', textContent: 'Whole bubble', onclick: () => openWord(selected.bubble, null) }) : null,
+      dataOf(shown.index)?.summary === null ? explainButton(shown.index) : null));
+}
+
+function saveSentence(b, bubble) {
+  if (b.saved) return;
+  const index = shown.index;
+  const body = { m: key, c: chapter, p: index, bubble, text: b.text };
+  b.saved = true;
+  redrawExtras();
+  marking = marking.then(() => request('api/read/sentence', body)).then(answer => {
+    if (answer.existed) toast('You already had a card for this sentence.');
+  }).catch(() => {
+    b.saved = false;
+    redrawExtras();
+    toast('Could not save the sentence. Try again.');
+  });
+}
+
+// Redraws what is under the sentence and leaves open folds open.
+function redrawExtras() {
+  const node = sheet.querySelector('.extras');
+  if (!selected || !node) return;
+  const open = [...node.querySelectorAll('details')].map(d => d.open);
+  const next = bubbleExtras(dataOf(shown.index).bubbles[selected.bubble], selected.token !== null);
+  next.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+  node.replaceWith(next);
+}
+
+// The whole card again after the page's words changed; only its foot while a run goes on.
+let drawn = null; // the bubble data the card was drawn from
+function redrawSheet() {
+  if (!selected || sheet.hidden) return;
+  const b = dataOf(shown.index)?.bubbles[selected.bubble];
+  if (!b) return;
+  if (b === drawn) return redrawExtras();
+  drawn = b;
+  selected.token === null ? drawSentence(b) : drawWord(b, selected.token);
+  restyle();
+  requestAnimationFrame(lift);
+}
+
 // ---------- The peek card ----------
 
 function openWord(bubble, token, from) {
@@ -426,7 +606,8 @@ function openWord(bubble, token, from) {
   $('toast').hidden = true;
   sheet.classList.remove('tall', 'settle');
   sheet.style.transform = '';
-  token === null ? drawSentence(data.bubbles[bubble]) : drawWord(data.bubbles[bubble], token);
+  drawn = data.bubbles[bubble];
+  token === null ? drawSentence(drawn) : drawWord(drawn, token);
   sheet.hidden = false;
   document.body.classList.add('panel-open');
   restyle();
@@ -457,6 +638,11 @@ function ruby(word, reading) {
   return [word.slice(0, head), el('ruby', {}, base, el('rt', { textContent: over })), word.slice(word.length - tail)];
 }
 
+function furigana(t) {
+  if (t.ruby.map(c => c[0]).join('') !== t.text) return [t.text];
+  return t.ruby.map(([base, over]) => over && over !== base ? el('ruby', {}, base, el('rt', { textContent: over })) : base);
+}
+
 function sentence(b, current) {
   const line = el('p', { lang: 'ja' });
   let cursor = 0;
@@ -465,11 +651,12 @@ function sentence(b, current) {
     if (at < 0) return;
     if (at > cursor) line.append(b.text.slice(cursor, at));
     cursor = at + t.text.length;
-    if (!isWord(t)) return line.append(t.text);
+    if (!isWord(t)) return line.append(...furigana(t));
+    const veiled = settings.guess && t.status !== null && t.status !== 'known';
     const word = el('button', {
-      type: 'button', className: 'say ' + (marked(t.status) ? t.status : ''), textContent: t.text,
+      type: 'button', className: ['say', marked(t.status) && t.status, veiled && 'veiled'].filter(Boolean).join(' '),
       onclick: () => openWord(selected.bubble, i),
-    });
+    }, ...furigana(t));
     if (i === current) word.setAttribute('aria-current', 'true');
     line.append(word);
   });
@@ -500,12 +687,22 @@ function drawSentence(b) {
     listed.add(wordKey(t));
     return el('li', {}, el('button', { type: 'button', onclick: () => openWord(selected.bubble, i) },
       el('span', { className: 'jp', lang: 'ja', textContent: t.term || t.text }),
-      el('span', { className: 'en', textContent: settings.guess && t.status !== 'known' ? '' : t.gloss || '' }),
+      el('span', { className: 'en', textContent: settings.guess && t.status !== 'known' ? '' : t.here || t.gloss || '' }),
       el('span', { className: 'tag ' + t.status, textContent: STATUS[t.status] })));
   }).filter(Boolean);
+  const line = sentence(b, -1);
+  let readings = null;
+  if (line.querySelector('.veiled rt')) {
+    readings = el('button', { type: 'button', className: 'more', textContent: 'Show readings' });
+    readings.onclick = () => {
+      for (const word of line.querySelectorAll('.veiled')) word.classList.remove('veiled');
+      readings.remove();
+    };
+  }
+  const who = [b.explained?.speaker, b.explained?.kind].filter(Boolean).join(' · ');
   sheet.replaceChildren(grip(),
-    el('div', { className: 'head' }, el('h2', { className: 'subject', textContent: 'In this bubble' }), closeButton()),
-    el('div', { className: 'body' }, sentence(b, -1), rows.length ? el('ul', { className: 'rows' }, ...rows) : null));
+    el('div', { className: 'head' }, el('h2', { className: 'subject', textContent: who || 'In this bubble' }), closeButton()),
+    el('div', { className: 'body' }, line, readings, bubbleExtras(b, false), rows.length ? el('ul', { className: 'rows' }, ...rows) : null));
 }
 
 function drawWord(b, i) {
@@ -516,7 +713,8 @@ function drawWord(b, i) {
   sheet.classList.toggle('covered', covered);
 
   const meaning = el('button', { type: 'button', className: 'meaning', onclick: reveal },
-    el('span', { textContent: t.gloss || (t.term ? '' : 'Not in your dictionaries.') }),
+    el('span', {}, t.here || t.gloss || (t.term ? '' : 'Not in your dictionaries.'),
+      t.here && t.gloss && t.here !== t.gloss ? el('small', { textContent: t.gloss }) : null),
     el('b', { textContent: 'Show meaning' }));
   if (covered) meaning.setAttribute('aria-label', 'Show reading and meaning');
   meaning.querySelector('span').setAttribute('aria-hidden', covered);
@@ -542,7 +740,7 @@ function drawWord(b, i) {
     el('div', { className: 'head' },
       el('h2', { className: 'word', lang: 'ja' }, ...ruby(term, t.reading)),
       listenButton(i, 'Listen to the word'), closeButton()),
-    el('div', { className: 'body' }, meta, meaning, sentence(b, i), more, full),
+    el('div', { className: 'body' }, meta, meaning, sentence(b, i), bubbleExtras(b, true), more, full),
     t.status === null ? null : actions(t));
   // A word in kana has no furigana to cover, its meaning still is.
   sheet.querySelector('.word').onclick = reveal;
@@ -561,6 +759,7 @@ function actions(t) {
 function reveal() {
   if (!sheet.classList.contains('covered')) return;
   sheet.classList.remove('covered');
+  sheet.querySelector('.say[aria-current]')?.classList.remove('veiled');
   const meaning = sheet.querySelector('.meaning');
   meaning.removeAttribute('aria-label');
   meaning.querySelector('span').setAttribute('aria-hidden', 'false');
@@ -693,7 +892,8 @@ function collect() {
   const word = t && wordKey(t);
   if (!t || collected.has(word)) return;
   const before = t.status;
-  const body = { m: key, c: chapter, p: shown.index, bubble: selected.bubble, token: selected.token };
+  const index = shown.index;
+  const body = { m: key, c: chapter, p: index, bubble: selected.bubble, token: selected.token, text: t.text };
   const term = t.term || t.text;
   const from = sheet.querySelector('.word').getBoundingClientRect();
   reveal();
@@ -711,6 +911,7 @@ function collect() {
     paint(word, before);
     chip();
     toast('Could not save ' + term + '. Try again.');
+    reload(index).then(redrawSheet); // it may have been explained since
   });
 }
 
@@ -798,6 +999,7 @@ function nearest(x, y) {
 }
 
 function bubbleAt(x, y) {
+  if (!shown) return -1;
   const r = shown.image.getBoundingClientRect();
   const u = (x - r.left) / r.width, v = (y - r.top) / r.height;
   const data = analysis.get(shown.index)?.data;
@@ -828,6 +1030,7 @@ function tap(e) {
 
 function gestures() {
   let start = null;
+  let held = 0;
   const touching = new Set();
   const settle = () => {
     slide.style.transition = 'transform .2s ease-out';
@@ -838,8 +1041,19 @@ function gestures() {
     // A second finger means zooming, not turning.
     start = touching.size === 1 && e.button === 0 && !e.target.closest('.message') ? { x: e.clientX, y: e.clientY, id: e.pointerId, drag: false } : null;
     if (touching.size > 1) settle();
+    // Holding anywhere in a bubble opens the whole of it, however close the words sit.
+    clearTimeout(held);
+    if (start && shown) {
+      held = setTimeout(() => {
+        const bubble = start && !start.drag ? bubbleAt(start.x, start.y) : -1;
+        if (bubble < 0) return;
+        start = null;
+        openWord(bubble, null);
+      }, 500);
+    }
   });
   stage.addEventListener('pointermove', e => {
+    if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 10) clearTimeout(held);
     if (!start || e.pointerId !== start.id || zoomed() || e.pointerType === 'mouse') return;
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     if (!start.drag && (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy))) return;
@@ -849,8 +1063,10 @@ function gestures() {
     const stuck = dx < 0 && page === 0;
     slide.style.transform = 'translateX(' + (stuck ? dx / 5 : dx) + 'px)';
   });
-  stage.addEventListener('pointercancel', e => { touching.delete(e.pointerId); start = null; settle(); });
+  stage.addEventListener('contextmenu', e => { if (bubbleAt(e.clientX, e.clientY) >= 0) e.preventDefault(); });
+  stage.addEventListener('pointercancel', e => { clearTimeout(held); touching.delete(e.pointerId); start = null; settle(); });
   stage.addEventListener('pointerup', e => {
+    clearTimeout(held);
     touching.delete(e.pointerId);
     const from = start;
     start = null;
@@ -884,7 +1100,7 @@ document.addEventListener('keydown', e => {
   const at = document.activeElement;
   if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) && at !== slider) return;
   if (at?.closest('dialog')) return;
-  const onControl = at && /^(BUTTON|A|INPUT)$/.test(at.tagName) && !at.classList.contains('ink');
+  const onControl = at && /^(BUTTON|A|INPUT|SUMMARY)$/.test(at.tagName) && !at.classList.contains('ink');
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'Escape') {
     if (!$('settings').hidden) { toggleSettings(false); $('gear').focus(); }

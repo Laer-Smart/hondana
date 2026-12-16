@@ -44,11 +44,32 @@ JSON. `m`, `c`, `p` are the library's manga key, chapter id and page number. Eve
 ```
 `bubbles` are in reading order (right to left, top to bottom).
 
+The answer also has `summary` (two sentences on the page, or `null` when it is not explained),
+each token `ruby` (`[[base, reading | null]]`, covering `text`) and `here` (what the word means in
+this sentence, or `null`), and each bubble `saved` (it has a sentence card) and
+`explained`: `null`, or `{speaker, kind, meaning, grammar: [{pattern, note}], corrected}`.
+`corrected` means `text` is the agent's reading of the page, not the OCR's.
+
 `POST /api/read/word` `{term, reading, status: "known"|"learning"|"ignored"|"new"}` → `{term, status}`
 
 `POST /api/read/collect` `{m, c, p, bubble, token}` (indexes into the page answer) →
-`{status: "learning", existed: bool}`. The server builds the card from what it analysed; the
+`{status: "learning", existed: bool}`. An optional `text`, the token's text as shown, makes it answer
+409 if the page has been explained since and the numbers now point elsewhere. The server builds the card from what it analysed; the
 browser never sends card content.
+
+`POST /api/read/sentence` `{m, c, p, bubble, text?}` → `{existed}`. A card for the whole bubble,
+with translation and grammar when the page is explained, and the bubble cut from the page. `text`
+is the bubble's text, checked like the one above.
+
+`POST /api/read/explain` `{m, c, p, title?}` → 202 `{state: "working" | "done" | "busy"}`. Runs the
+agent (`claude`, or `HONDANA_AGENT`, confined as for Paperback) on the page in the background.
+One page at a time: `busy` means another one is running. It costs the reader's Claude usage, so
+the page only asks when told to, or with "Explain pages as I read" turned on (off by default).
+The answer is kept in `ai/read/` in the data folder and not asked for again.
+
+`GET /api/read/explain?m=&c=&p=` → `{state: "none" | "working" | "done" | "error", error}`. When
+`done`, `GET /api/read/page` carries the explanation. It is matched to the OCR bubbles by how alike
+the texts are, and the summaries of the three pages before go to the agent with the manga's title.
 
 `GET /api/read/audio?m=&c=&p=&bubble=[&token=]` → audio, or 404 when no voice engine is set up
 (the page then uses the browser's own Japanese voice).

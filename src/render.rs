@@ -100,6 +100,7 @@ pub fn sides(fields: &Fields, tags: &[String]) -> (String, String) {
     back += &block("sentence", first(&["SentenceFurigana", "Sentence"]));
     back += &block("audio", get("SentenceAudio"));
     back += &block("translation", get("SentenceTranslation"));
+    back += &block("grammar", get("Grammar"));
     if !sentence_card {
         back += &block("picture", get("Picture"));
     }

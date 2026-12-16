@@ -5,6 +5,14 @@ case "$HONDANA_PROMPT" in
   *SLEEP*) sleep 30 ;;
   *FAIL*) echo "made-up failure" >&2; exit 1 ;;
   *GARBAGE*) echo "not json"; exit 0 ;;
+  *"Manga title: READER"*)
+    cat <<'JSON'
+{"summary":"Someone remembers a book.",
+ "bubbles":[{"text":"懐かしい本だ。","reading":"なつかしいほんだ。","speaker":"a child","kind":"speech",
+   "meaning":"That book takes me back.","grammar":[{"pattern":"だ","note":"states it <script>x</script>"}],
+   "words":[{"word":"本","reading":"ほん","meaning":"this volume","surface":"本"}]}]}
+JSON
+    exit 0 ;;
 esac
 cat <<'JSON'
 {"type":"result","is_error":false,"structured_output":{
