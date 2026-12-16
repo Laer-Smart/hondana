@@ -67,6 +67,27 @@ nothing.
 
 See and change your words at `/words`, or paste a list there to mark it as known.
 
+## Progress
+
+`/progress` shows how much of each JLPT level you know. **Kanji** and **Tango** (words) colour
+every entry of a level as known, learning or not yet, with a count and a bar per level. A kanji
+is as far along as the best word that uses it. What you know in no list is grouped on its own,
+and ignored words count as not yet. **Sentences** lists your sentence cards; one is known when
+its card is mature.
+
+hondana comes without level lists. Put your own in the data folder as `jlpt.json`: per level
+`N5` to `N1`, words as pairs of word and reading, and kanji as one string.
+
+```json
+{
+  "words": { "N5": [["猫", "ねこ"], ["水", "みず"]], "N4": [["世界", "せかい"]] },
+  "kanji": { "N5": "水猫", "N4": "世界" }
+}
+```
+
+A word counts when it is written as in the list. The same numbers are at `GET /api/progress`
+and in the `get_progress` tool for agents.
+
 Dictionaries are Yomitan zips (format 3), with their frequency lists and tags:
 
 ```
@@ -96,7 +117,8 @@ hondana runs as (the unit in `deploy/` does not set that up). It can use one too
 files, inside a folder that holds only the picture, and one page is read at a time.
 
 **Let your agent use hondana:** `hondana mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
-server over stdio with tools to list decks, search and add cards, show deck statistics, list and mark words and
+server over stdio with tools to list decks, search and add cards, show deck statistics, list and mark words,
+show level progress and
 explain a picture. With Claude Code, using the same data folder as the web app:
 
 ```

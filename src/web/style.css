@@ -83,6 +83,8 @@ header.shell {
 .shell .find { flex: 0 0 56px; order: 1; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none }
 .shell kbd { display: none }
 .shell .lib { display: none }
+/* A phone's bar has no room for Progress; the Words page links to it. */
+@media (max-width: 859px) { .shell nav a[data-nav=progress] { display: none } }
 .tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--line) }
 .tabs a { min-height: 44px; display: flex; align-items: center; padding: 0 10px; color: var(--soft); text-decoration: none }
 .tabs a[aria-current=page] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink) }

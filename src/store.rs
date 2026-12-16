@@ -678,6 +678,21 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
+
+    /// Sentence cards (those with a tag ending in "-sentence"), newest first, as the first
+    /// field holds the sentence and whether the card is mature.
+    pub fn sentence_cards(&self, mature_days: f64) -> Result<Vec<(String, bool)>> {
+        let mut query = self.0.prepare(
+            "SELECT COALESCE(json_extract(fields, '$[0][1]'), ''), state = 2 AND stability >= ?1
+             FROM cards
+             WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value LIKE '%-sentence')
+             ORDER BY id DESC",
+        )?;
+        let rows = query
+            .query_map([mature_days], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
 }
 
 /// A page of a manga, as the reader names it.
