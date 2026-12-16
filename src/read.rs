@@ -1,6 +1,7 @@
 //! The word-tapping reader: see `docs/reader.md`.
 
 mod card;
+mod explain;
 mod ocr;
 mod words;
 
@@ -22,7 +23,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::ai::{Settings, speech};
+use crate::ai::{Grammar, Settings, speech};
 use crate::cards_api::{self, MATURE_DAYS, escaped, knowledge};
 use crate::library::{self, Key};
 use crate::store::{Collected, PageKey, Store};
@@ -37,7 +38,7 @@ const RECENT: i64 = 24;
 
 type Reply = Result<Response, Failure>;
 
-/// Where Manatan is, and how to make sound.
+/// Where Manatan is, how to make sound and how to run the agent.
 #[cfg(not(test))]
 fn services(_data: &Path) -> (Option<String>, Settings) {
     let manatan = std::env::var("HONDANA_MANATAN")
@@ -53,6 +54,7 @@ fn services(data: &Path) -> (Option<String>, Settings) {
     let (manatan, voicevox) = tests::services(data);
     let mut settings = Settings::from_env();
     settings.voicevox = voicevox;
+    settings.command = tests::agent(data);
     (manatan, settings)
 }
 
@@ -88,6 +90,13 @@ impl At {
     fn valid(&self) -> bool {
         valid_chapter(&self.m, &self.c) && self.p < MAX_PAGES
     }
+}
+
+fn japanese(s: &str) -> bool {
+    use crate::ai::furigana::{is_kana, is_kanji};
+    !s.is_empty()
+        && s.chars()
+            .all(|c| is_kana(c) || is_kanji(c) || c.is_ascii_digit())
 }
 
 fn valid_chapter(m: &str, c: &str) -> bool {
@@ -175,6 +184,8 @@ struct TokenView<'a> {
     gloss: Option<&'a str>,
     status: Option<&'static str>,
     boxes: &'a [ocr::Rect],
+    here: Option<&'a str>,
+    ruby: &'a [crate::ai::furigana::Chunk],
 }
 
 #[derive(Serialize)]
@@ -184,44 +195,62 @@ struct BubbleView<'a> {
     vertical: bool,
     text: &'a str,
     tokens: Vec<TokenView<'a>>,
+    explained: Option<ExplainedView<'a>>,
+    /// Whether there is a sentence card for it already.
+    saved: bool,
+}
+
+#[derive(Serialize)]
+struct ExplainedView<'a> {
+    speaker: &'a str,
+    kind: &'a str,
+    meaning: &'a str,
+    grammar: &'a [Grammar],
+    corrected: bool,
 }
 
 fn unavailable() -> Response {
     Json(json!({
-        "state": "unavailable", "bubbles": [],
+        "state": "unavailable", "bubbles": [], "summary": null,
         "words": { "total": 0, "known": 0, "learning": 0, "new": 0 },
     }))
     .into_response()
 }
 
-fn analyse(app: &Shared, page: &ocr::Page) -> anyhow::Result<Vec<words::Bubble>> {
-    page.blocks
-        .iter()
-        .map(|b| words::bubble(&app.data, b))
-        .collect()
+fn has_source(store: &Store, source: &str) -> anyhow::Result<bool> {
+    Ok(store.db().query_row(
+        "SELECT EXISTS (SELECT 1 FROM cards WHERE source = ?1)",
+        [source],
+        |r| r.get(0),
+    )?)
 }
 
 fn show(app: &Shared, at: &At) -> anyhow::Result<Response> {
     let Some(page) = recognised(app, at)? else {
         return Ok(unavailable());
     };
-    let bubbles = analyse(app, &page)?;
+    let bubbles = explain::bubbles(&app.data, at, &page.blocks)?;
     let terms: Vec<&str> = bubbles
         .iter()
         .flat_map(|b| &b.words)
         .filter(|w| w.learnable)
         .filter_map(|w| w.token.term.as_deref())
         .collect();
-    let found = {
+    let (found, saved) = {
         let store = store(app);
         store.save_page_words(at.key(), &terms)?;
-        statuses(&store, terms.iter().copied())?
+        let saved = bubbles
+            .iter()
+            .map(|b| has_source(&store, &card::sentence_source(b)))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        (statuses(&store, terms.iter().copied())?, saved)
     };
     let count = |status| found.values().filter(|&&s| s == status).count();
     let (known, learning, new) = (count("known"), count("learning"), count("new"));
     let views: Vec<BubbleView> = bubbles
         .iter()
-        .map(|b| BubbleView {
+        .zip(saved)
+        .map(|(b, saved)| BubbleView {
             rect: b.rect,
             vertical: b.vertical,
             text: &b.text,
@@ -240,13 +269,24 @@ fn show(app: &Shared, at: &At) -> anyhow::Result<Response> {
                         .filter(|_| w.learnable)
                         .and_then(|t| found.get(t).copied()),
                     boxes: &w.boxes,
+                    here: w.here.as_deref(),
+                    ruby: &w.ruby,
                 })
                 .collect(),
+            explained: b.explained.as_ref().map(|e| ExplainedView {
+                speaker: &e.speaker,
+                kind: &e.kind,
+                meaning: &e.meaning,
+                grammar: &e.grammar,
+                corrected: b.corrected,
+            }),
+            saved,
         })
         .collect();
     Ok(Json(json!({
         "state": "ready",
         "bubbles": views,
+        "summary": explain::summary(&app.data, at),
         "words": { "total": known + learning + new, "known": known, "learning": learning,
                    "new": new },
     }))
@@ -294,20 +334,41 @@ struct Collect {
     p: usize,
     bubble: usize,
     token: usize,
+    /// The word as the page showed it, so that a page explained meanwhile saves no other.
+    #[serde(default)]
+    text: Option<String>,
 }
 
-fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Result<Response> {
-    let missing = || refuse(StatusCode::NOT_FOUND, "no such word on this page");
+/// One bubble as the page view numbers them, or `None`.
+fn one_bubble(app: &Shared, at: &At, bubble: usize) -> anyhow::Result<Option<words::Bubble>> {
     let Some(page) = cached(app, at)? else {
+        return Ok(None);
+    };
+    Ok(explain::bubbles(&app.data, at, &page.blocks)?
+        .into_iter()
+        .nth(bubble))
+}
+
+fn changed() -> Response {
+    refuse(StatusCode::CONFLICT, "the page changed, reload it")
+}
+
+fn save_word(
+    app: &Shared,
+    at: &At,
+    (bubble, token): (usize, usize),
+    text: Option<&str>,
+) -> anyhow::Result<Response> {
+    let missing = || refuse(StatusCode::NOT_FOUND, "no such word on this page");
+    let Some(bubble) = one_bubble(app, at, bubble)? else {
         return Ok(missing());
     };
-    let Some(block) = page.blocks.get(bubble) else {
-        return Ok(missing());
-    };
-    let bubble = words::bubble(&app.data, block)?;
     let Some(word) = bubble.words.get(token) else {
         return Ok(missing());
     };
+    if text.is_some_and(|t| t != word.token.text) {
+        return Ok(changed());
+    }
     let Some(term) = word.token.term.as_deref().filter(|_| word.learnable) else {
         return Ok(refuse(StatusCode::BAD_REQUEST, "not a word to learn"));
     };
@@ -347,7 +408,12 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
     let collected = Collected {
         term: term.to_owned(),
         reading: reading.to_owned(),
-        gloss: word.token.gloss.clone().unwrap_or_default(),
+        gloss: word
+            .here
+            .as_ref()
+            .or(word.token.gloss.as_ref())
+            .cloned()
+            .unwrap_or_default(),
     };
     store.record_collected(at.key(), &collected, Utc::now())?;
     Ok(Json(json!({ "status": "learning", "existed": existed })).into_response())
@@ -362,7 +428,91 @@ async fn collect(State(app): State<Shared>, Json(c): Json<Collect>) -> Reply {
     if !at.valid() {
         return Ok(refuse(StatusCode::NOT_FOUND, "not found"));
     }
-    blocking(move || save_word(&app, &at, c.bubble, c.token)).await
+    blocking(move || save_word(&app, &at, (c.bubble, c.token), c.text.as_deref())).await
+}
+
+#[derive(Deserialize)]
+struct Sentence {
+    m: String,
+    c: String,
+    p: usize,
+    bubble: usize,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+fn save_sentence(
+    app: &Shared,
+    at: &At,
+    bubble: usize,
+    text: Option<&str>,
+) -> anyhow::Result<Response> {
+    let Some(bubble) = one_bubble(app, at, bubble)? else {
+        return Ok(refuse(StatusCode::NOT_FOUND, "no such bubble on this page"));
+    };
+    if text.is_some_and(|t| t != bubble.text) {
+        return Ok(changed());
+    }
+    let source = card::sentence_source(&bubble);
+    let mut existed = has_source(&store(app), &source)?;
+    if !existed {
+        let picture = library::picture_of(&app.data, &at.m, &at.c, at.p).ok();
+        let (_, settings) = services(&app.data);
+        let new = card::make_sentence(
+            &app.media,
+            &settings,
+            picture.as_ref().map(|p| p.1.as_slice()),
+            &bubble,
+        )?;
+        let store = store(app);
+        existed = has_source(&store, &source)?;
+        if !existed {
+            store.upsert(&new)?;
+        }
+    }
+    Ok(Json(json!({ "existed": existed })).into_response())
+}
+
+async fn sentence(State(app): State<Shared>, Json(s): Json<Sentence>) -> Reply {
+    let at = At {
+        m: s.m,
+        c: s.c,
+        p: s.p,
+    };
+    if !at.valid() {
+        return Ok(refuse(StatusCode::NOT_FOUND, "not found"));
+    }
+    blocking(move || save_sentence(&app, &at, s.bubble, s.text.as_deref())).await
+}
+
+#[derive(Deserialize)]
+struct Explain {
+    m: String,
+    c: String,
+    p: usize,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+async fn start_explaining(State(app): State<Shared>, Json(e): Json<Explain>) -> Reply {
+    let at = At {
+        m: e.m,
+        c: e.c,
+        p: e.p,
+    };
+    if !at.valid() {
+        return Ok(refuse(StatusCode::NOT_FOUND, "not found"));
+    }
+    let state = explain::start(app, at, name(e.title));
+    Ok((StatusCode::ACCEPTED, Json(json!({ "state": state }))).into_response())
+}
+
+async fn explaining(State(app): State<Shared>, Query(at): Query<At>) -> Reply {
+    if !at.valid() {
+        return Ok(refuse(StatusCode::NOT_FOUND, "not found"));
+    }
+    let (state, error) = explain::state(&app.data, &at);
+    Ok(Json(json!({ "state": state, "error": error })).into_response())
 }
 
 #[derive(Deserialize)]
@@ -380,13 +530,9 @@ fn clip(app: &Shared, at: &At, say: (usize, Option<usize>)) -> anyhow::Result<Op
     if settings.voicevox.is_none() {
         return Ok(None);
     }
-    let Some(page) = cached(app, at)? else {
+    let Some(bubble) = one_bubble(app, at, say.0)? else {
         return Ok(None);
     };
-    let Some(block) = page.blocks.get(say.0) else {
-        return Ok(None);
-    };
-    let bubble = words::bubble(&app.data, block)?;
     let (text, reading) = match say.1 {
         None => (bubble.text.as_str(), ""),
         Some(n) => match bubble.words.get(n) {
@@ -519,6 +665,8 @@ fn api() -> Router<Shared> {
         .route("/api/read/page", get(page))
         .route("/api/read/word", post(word))
         .route("/api/read/collect", post(collect))
+        .route("/api/read/sentence", post(sentence))
+        .route("/api/read/explain", get(explaining).post(start_explaining))
         .route("/api/read/audio", get(audio))
         .route("/api/read/seen", post(seen))
         .route("/api/read/recap", get(recap))

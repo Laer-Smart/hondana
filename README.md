@@ -108,7 +108,9 @@ claude mcp add hondana --env HONDANA_DATA=/path/to/data -- hondana mcp
 
 Words are highlighted where they are printed: blue is new to you, yellow is being learned, known
 words are clean. Tap one for its reading and meaning, then mark it known or save it as a card with
-the sentence and the bubble. A chapter ends with the words you collected and a short review.
+the sentence and the bubble. "Explain this page" asks Claude for each bubble's translation,
+grammar and what its words mean there; a bubble can be saved as a sentence card. Hold a bubble to
+open the whole of it. A chapter ends with the words you collected and a short review.
 
 It needs two things: a Japanese–English dictionary
 ([Jitendex](https://jitendex.org), CC BY-SA 4.0, imported with `hondana import dictionary <zip>`)

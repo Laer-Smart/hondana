@@ -8,9 +8,10 @@ use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageReader, Limits};
 
+use super::japanese;
 use super::ocr::Rect;
 use super::words::{Bubble, Word};
-use crate::ai::furigana::{self, Chunk, is_kana, is_kanji};
+use crate::ai::furigana;
 use crate::ai::{Settings, speech};
 use crate::cards_api::{escaped, save_media};
 use crate::store::{Fields, NewCard, Schedule};
@@ -26,40 +27,8 @@ fn escape(s: &str) -> String {
     escaped(s).replace('[', "&#91;").replace(']', "&#93;")
 }
 
-fn japanese(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| is_kana(c) || is_kanji(c) || c.is_ascii_digit())
-}
-
-/// The readings of the dictionary form that still hold for the word as written.
-fn readings(word: &Word) -> Vec<Chunk> {
-    let surface = word.token.text.as_str();
-    let plain = || vec![(surface.to_owned(), None)];
-    let (Some(term), Some(reading)) = (&word.token.term, &word.token.reading) else {
-        return plain();
-    };
-    // 来 is read differently in each of its forms.
-    if !japanese(term) || !japanese(reading) || (surface != term && term.starts_with('来')) {
-        return plain();
-    }
-    let mut out = Vec::new();
-    let mut rest = surface;
-    for (base, read) in furigana::chunks(term, reading) {
-        let Some(after) = rest.strip_prefix(&base) else {
-            break;
-        };
-        out.push((base, read));
-        rest = after;
-    }
-    if !rest.is_empty() {
-        out.push((rest.to_owned(), None));
-    }
-    out
-}
-
 fn ruby(word: &Word) -> String {
-    readings(word)
+    word.ruby
         .iter()
         .map(|(base, read)| match read {
             Some(read) => format!("<ruby>{}<rt>{}</rt></ruby>", escape(base), escape(read)),
@@ -69,7 +38,7 @@ fn ruby(word: &Word) -> String {
 }
 
 /// The bubble's text with the collected word in bold, and optionally readings over the kanji.
-fn sentence(bubble: &Bubble, collected: usize, with_readings: bool) -> String {
+fn sentence(bubble: &Bubble, collected: Option<usize>, with_readings: bool) -> String {
     bubble
         .words
         .iter()
@@ -80,7 +49,7 @@ fn sentence(bubble: &Bubble, collected: usize, with_readings: bool) -> String {
             } else {
                 escape(&word.token.text)
             };
-            if n == collected {
+            if Some(n) == collected {
                 format!("<b>{html}</b>")
             } else {
                 html
@@ -124,6 +93,74 @@ fn save_picture(media: &Path, picture: &[u8], rect: Rect) -> Result<String> {
     save_media(media, &format!("read-{hash}.jpg"), &cut)?.context("no free picture name")
 }
 
+fn sound(media: &Path, settings: &Settings, text: &str, reading: &str) -> String {
+    if settings.voicevox.is_none() {
+        return String::new();
+    }
+    speech::clip(settings, media, text, reading)
+        .inspect_err(|e| eprintln!("speech: {e:#}"))
+        .map(|name| format!("[sound:{name}]"))
+        .unwrap_or_default()
+}
+
+fn image_field(media: &Path, picture: Option<&[u8]>, rect: Rect) -> String {
+    picture
+        .and_then(|p| {
+            save_picture(media, p, rect)
+                .inspect_err(|e| eprintln!("card picture: {e:#}"))
+                .ok()
+        })
+        .map(|name| format!("<img src=\"{name}\">"))
+        .unwrap_or_default()
+}
+
+fn translation(bubble: &Bubble) -> String {
+    bubble
+        .explained
+        .as_ref()
+        .map_or(String::new(), |e| escape(&e.meaning))
+}
+
+/// Where a bubble's sentence card comes from: the same words are saved once.
+pub fn sentence_source(bubble: &Bubble) -> String {
+    format!("read-sentence:{}", bubble.text)
+}
+
+/// The card for a whole bubble, with translation and grammar if the page is explained.
+pub fn make_sentence(
+    media: &Path,
+    settings: &Settings,
+    picture: Option<&[u8]>,
+    bubble: &Bubble,
+) -> Result<NewCard> {
+    std::fs::create_dir_all(media)?;
+    let grammar = bubble.explained.as_ref().map_or(String::new(), |e| {
+        e.grammar
+            .iter()
+            .map(|g| format!("<b>{}</b> {}", escape(&g.pattern), escape(&g.note)))
+            .collect::<Vec<_>>()
+            .join("<br>")
+    });
+    let fields: Fields = [
+        ("Expression", escaped(&bubble.text)),
+        ("SentenceFurigana", sentence(bubble, None, true)),
+        ("SentenceAudio", sound(media, settings, &bubble.text, "")),
+        ("SentenceTranslation", translation(bubble)),
+        ("Grammar", grammar),
+        ("Picture", image_field(media, picture, bubble.rect)),
+    ]
+    .map(|(name, value)| (name.to_owned(), value))
+    .into();
+    Ok(NewCard {
+        deck: DECK.into(),
+        source: sentence_source(bubble),
+        fields,
+        tags: vec!["reader".into(), "reader-sentence".into()],
+        suspended: false,
+        schedule: Schedule::default(),
+    })
+}
+
 /// The card for one word of a bubble. Sound and picture are left out if they cannot be made.
 pub fn make(
     media: &Path,
@@ -136,41 +173,30 @@ pub fn make(
     let term = word.token.term.as_deref().context("not a word")?;
     let reading = word.token.reading.as_deref().unwrap_or("");
     std::fs::create_dir_all(media)?;
-    let sound = |text: &str, reading: &str| {
-        if settings.voicevox.is_none() {
-            return String::new();
-        }
-        speech::clip(settings, media, text, reading)
-            .inspect_err(|e| eprintln!("speech: {e:#}"))
-            .map(|name| format!("[sound:{name}]"))
-            .unwrap_or_default()
-    };
     let furigana = if japanese(term) && japanese(reading) {
         furigana::brackets(term, reading)
     } else {
         escape(term)
     };
-    let picture = picture
-        .and_then(|p| {
-            save_picture(media, p, bubble.rect)
-                .inspect_err(|e| eprintln!("card picture: {e:#}"))
-                .ok()
-        })
-        .map(|name| format!("<img src=\"{name}\">"))
-        .unwrap_or_default();
+    let picture = image_field(media, picture, bubble.rect);
+    let gloss = word.token.gloss.as_deref().unwrap_or("");
+    let definition = match word.here.as_deref() {
+        Some(here) if here != gloss && !gloss.is_empty() => {
+            format!("{}<br>{}", escape(here), escape(gloss))
+        }
+        Some(here) => escape(here),
+        None => escape(gloss),
+    };
     let fields: Fields = [
         // The front is escaped the way the card API looks words up.
         ("Expression", escaped(term)),
         ("ExpressionFurigana", furigana),
-        ("ExpressionAudio", sound(term, reading)),
-        (
-            "MainDefinition",
-            escape(word.token.gloss.as_deref().unwrap_or("")),
-        ),
-        ("Sentence", sentence(bubble, index, false)),
-        ("SentenceFurigana", sentence(bubble, index, true)),
-        ("SentenceAudio", sound(&bubble.text, "")),
-        ("SentenceTranslation", String::new()),
+        ("ExpressionAudio", sound(media, settings, term, reading)),
+        ("MainDefinition", definition),
+        ("Sentence", sentence(bubble, Some(index), false)),
+        ("SentenceFurigana", sentence(bubble, Some(index), true)),
+        ("SentenceAudio", sound(media, settings, &bubble.text, "")),
+        ("SentenceTranslation", translation(bubble)),
         ("Picture", picture),
     ]
     .map(|(name, value)| (name.to_owned(), value))
@@ -200,6 +226,13 @@ mod tests {
             },
             boxes: vec![],
             learnable: true,
+            here: None,
+            ruby: crate::read::words::readings(&Token {
+                text: text.into(),
+                term: Some(term.into()),
+                reading: Some(reading.into()),
+                gloss: None,
+            }),
         }
     }
 
@@ -214,10 +247,15 @@ mod tests {
                 word("食べた", "食べる", "たべる"),
                 word("[", "[", ""),
             ],
+            explained: None,
+            corrected: false,
         };
-        assert_eq!(sentence(&bubble, 1, false), "&lt;i&gt;<b>食べた</b>&#91;");
         assert_eq!(
-            sentence(&bubble, 1, true),
+            sentence(&bubble, Some(1), false),
+            "&lt;i&gt;<b>食べた</b>&#91;"
+        );
+        assert_eq!(
+            sentence(&bubble, Some(1), true),
             "&lt;i&gt;<b><ruby>食<rt>た</rt></ruby>べた</b>&#91;"
         );
         assert_eq!(ruby(&word("来た", "来る", "くる")), "来た");

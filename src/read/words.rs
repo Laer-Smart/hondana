@@ -5,7 +5,8 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::ocr::{Block, Rect};
-use crate::ai::furigana::{is_kana, is_kanji};
+use crate::ai::Explained;
+use crate::ai::furigana::{self, Chunk, is_kana, is_kanji};
 use crate::dictionary::{self, Token};
 
 /// How far to look for a character the two readings of a bubble do not agree on.
@@ -93,6 +94,10 @@ pub struct Word {
     pub boxes: Vec<Rect>,
     /// Whether it is something to learn.
     pub learnable: bool,
+    /// What it means in this sentence, once the page is explained.
+    pub here: Option<String>,
+    /// The printed text in pieces, with readings over the kanji.
+    pub ruby: Vec<Chunk>,
 }
 
 pub struct Bubble {
@@ -101,6 +106,44 @@ pub struct Bubble {
     /// Without newlines.
     pub text: String,
     pub words: Vec<Word>,
+    pub explained: Option<Explained>,
+    /// Whether the text is the agent's rather than the recognised one.
+    pub corrected: bool,
+}
+
+fn japanese_or_digits(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| is_kana(c) || is_kanji(c) || c.is_ascii_digit())
+}
+
+/// The readings of the dictionary form that still hold for the word as written.
+pub fn readings(token: &Token) -> Vec<Chunk> {
+    let surface = token.text.as_str();
+    let plain = || vec![(surface.to_owned(), None)];
+    let (Some(term), Some(reading)) = (&token.term, &token.reading) else {
+        return plain();
+    };
+    // 来 is read differently in each of its forms.
+    if !japanese_or_digits(term)
+        || !japanese_or_digits(reading)
+        || (surface != term && term.starts_with('来'))
+    {
+        return plain();
+    }
+    let mut out = Vec::new();
+    let mut rest = surface;
+    for (base, read) in furigana::chunks(term, reading) {
+        let Some(after) = rest.strip_prefix(&base) else {
+            break;
+        };
+        out.push((base, read));
+        rest = after;
+    }
+    if !rest.is_empty() {
+        out.push((rest.to_owned(), None));
+    }
+    out
 }
 
 /// Punctuation, numbers, grammar and lone kana are not words to learn.
@@ -240,6 +283,26 @@ fn segment(data: &Path, text: &str) -> Result<Vec<Token>> {
 pub fn bubble(data: &Path, block: &Block) -> Result<Bubble> {
     let text: String = block.text.chars().filter(|&c| c != '\n').collect();
     let boxes = char_boxes(&text, &printed(block));
+    cut_up(data, block, text, boxes)
+}
+
+/// The bubble again with `text` in place of what was recognised.
+pub fn reread(data: &Path, block: &Block, text: &str) -> Result<Bubble> {
+    let printed = printed(block);
+    let shown = text.chars().filter(|c| !c.is_whitespace()).count();
+    // As many characters as were seen: each sits where the one before it did.
+    let boxes = if shown == printed.len() {
+        let mut places = printed.iter().map(|p| p.1);
+        text.chars()
+            .map(|c| (!c.is_whitespace()).then(|| places.next()).flatten())
+            .collect()
+    } else {
+        char_boxes(text, &printed)
+    };
+    cut_up(data, block, text.to_owned(), boxes)
+}
+
+fn cut_up(data: &Path, block: &Block, text: String, boxes: Vec<Option<Rect>>) -> Result<Bubble> {
     let mut index = 0;
     let words = cover(&text, segment(data, &text)?)
         .into_iter()
@@ -251,6 +314,8 @@ pub fn bubble(data: &Path, block: &Block) -> Result<Bubble> {
                 boxes: merge(of_word, block.vertical),
                 // A lone kana on the page is a sound or an ending, whatever it was taken for.
                 learnable: token.term.as_deref().is_some_and(learnable) && learnable(&token.text),
+                here: None,
+                ruby: readings(&token),
                 token,
             }
         })
@@ -260,6 +325,8 @@ pub fn bubble(data: &Path, block: &Block) -> Result<Bubble> {
         vertical: block.vertical,
         text,
         words,
+        explained: None,
+        corrected: false,
     })
 }
 
