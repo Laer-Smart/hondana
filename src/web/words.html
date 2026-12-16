@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<title>Words - hondana</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="words.css">
+<a class="skip" href="#main" data-skip>Skip to content</a>
+<header class="shell">
+  <a class="brand" href="./"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h4v16H4zM10 4h4v16h-4zM15.6 5.2l3.8-1 3 15.6-3.8 1z"/></svg><span>hondana</span></a>
+  <button type="button" class="find" data-palette aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search</span><kbd aria-hidden="true">⌘K</kbd></button>
+  <nav aria-label="Main">
+    <a href="./" data-nav="home"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v10h4.5v-5h3v5H18V10"/></svg><span>Home</span></a>
+    <a class="lib-link" href="library" data-nav="library"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg><span>Library</span></a>
+    <details class="lib" open><summary><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg><span>Library</span><svg class="icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <a href="library" data-kind="manga">Manga</a>
+      <a href="library#novels" data-kind="novels">Light novels</a>
+      <a href="library#anime" data-kind="anime">Anime</a>
+    </details>
+    <a href="./#review" data-nav="review"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M7 5h10M9 2.5h6M9 14l2 2 4-4"/></svg><span>Review</span></a>
+    <a href="dictionary" data-nav="dictionary"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h13v15H6.5A1.5 1.5 0 0 0 5 19.5v-15A1.5 1.5 0 0 1 6.5 3z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 14l3-7 3 7M10 12h4"/></svg><span>Dictionary</span></a>
+    <a href="words" data-nav="words" aria-current="page"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg><span>Words</span></a>
+    <a href="paperback" data-nav="paperback"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>Paperback</span></a>
+  </nav>
+</header>
+<main id="main" tabindex="-1">
+  <h1>Words</h1>
+  <form id="find" role="search">
+    <input id="query" type="search" lang="ja" placeholder="Search words or readings" aria-label="Search words or readings" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </form>
+  <div id="filters" role="group" aria-label="Show">
+    <button type="button" data-state="" aria-pressed="true">All</button>
+    <button type="button" data-state="known" aria-pressed="false">Known</button>
+    <button type="button" data-state="learning" aria-pressed="false">Learning</button>
+    <button type="button" data-state="blacklisted" aria-pressed="false">Ignored</button>
+  </div>
+  <details id="paste">
+    <summary>Mark a list as known</summary>
+    <form id="list-form">
+      <textarea id="pasted" lang="ja" rows="6" maxlength="200000" aria-label="Words to mark as known" placeholder="One word per line, or separated by spaces or commas"></textarea>
+      <button class="primary">Mark as known</button>
+    </form>
+  </details>
+  <p id="status" class="note" role="status"></p>
+  <ul id="words"></ul>
+  <button type="button" id="more" hidden>Show more</button>
+</main>
+<script src="words.js"></script>
+<script src="palette.js" defer></script>

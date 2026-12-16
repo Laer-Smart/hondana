@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS word_status (
     at INTEGER NOT NULL,
     PRIMARY KEY (language, word)
 );
+-- Where a status came from when it was not set by hand: 'manatan' for an imported one, and
+-- 'cleared' for a word whose status was taken back here, so that an import leaves it alone.
+CREATE TABLE IF NOT EXISTS word_origin (
+    language TEXT NOT NULL,
+    word TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    PRIMARY KEY (language, word)
+);
 CREATE TABLE IF NOT EXISTS ocr_pages (
     manga TEXT NOT NULL,
     chapter TEXT NOT NULL,
@@ -534,18 +542,141 @@ impl Store {
         state: Option<&str>,
     ) -> Result<()> {
         match state {
-            Some(state) => self.0.execute(
-                "INSERT INTO word_status (language, word, reading, state, at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT (language, word) DO UPDATE SET reading = ?3, state = ?4, at = ?5",
-                params![language, word, reading, state, Utc::now().timestamp()],
-            )?,
-            None => self.0.execute(
-                "DELETE FROM word_status WHERE language = ?1 AND word = ?2",
-                [language, word],
-            )?,
-        };
+            Some(state) => {
+                self.0.execute(
+                    "INSERT INTO word_status (language, word, reading, state, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (language, word) DO UPDATE SET reading = ?3, state = ?4, at = ?5",
+                    params![language, word, reading, state, Utc::now().timestamp()],
+                )?;
+                self.0.execute(
+                    "DELETE FROM word_origin WHERE language = ?1 AND word = ?2",
+                    [language, word],
+                )?;
+            }
+            None => {
+                self.0.execute(
+                    "DELETE FROM word_status WHERE language = ?1 AND word = ?2",
+                    [language, word],
+                )?;
+                self.0.execute(
+                    "INSERT OR REPLACE INTO word_origin VALUES (?1, ?2, 'cleared')",
+                    [language, word],
+                )?;
+            }
+        }
         Ok(())
+    }
+
+    /// Set or take back many words at once, all or none.
+    pub fn set_all(
+        &self,
+        language: &str,
+        words: &[(&str, &str)],
+        state: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        for (word, reading) in words {
+            // A reading already there stays when the list gives none.
+            let kept: Option<String> = tx
+                .prepare_cached(
+                    "SELECT reading FROM word_status WHERE language = ?1 AND word = ?2",
+                )?
+                .query_row([language, word], |r| r.get(0))
+                .optional()?;
+            let kept = kept.unwrap_or_default();
+            let reading = if reading.is_empty() { &kept } else { *reading };
+            self.set_word(language, word, reading, state)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Replace what an earlier import brought with `words`, given as word, reading and state.
+    /// What was set or taken back by hand stays, and so does what the cards already say.
+    /// Returns how many words got a status.
+    pub fn import_words(
+        &self,
+        language: &str,
+        words: &[(String, String, &str)],
+        front: impl Fn(&str) -> String,
+        mature_days: f64,
+    ) -> Result<usize> {
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM word_status WHERE language = ?1 AND word IN
+                 (SELECT word FROM word_origin WHERE language = ?1 AND origin = 'manatan')",
+            [language],
+        )?;
+        tx.execute(
+            "DELETE FROM word_origin WHERE language = ?1 AND origin = 'manatan'",
+            [language],
+        )?;
+        let mut imported = 0;
+        for (word, reading, state) in words {
+            let by_hand: bool = tx
+                .prepare_cached(
+                    "SELECT EXISTS (SELECT 1 FROM word_status WHERE language = ?1 AND word = ?2)
+                         OR EXISTS (SELECT 1 FROM word_origin WHERE language = ?1 AND word = ?2)",
+                )?
+                .query_row([language, word], |r| r.get(0))?;
+            if by_hand {
+                continue;
+            }
+            let found = self.word_cards(language, word, &front(word), mature_days)?;
+            let said = match found {
+                _ if found.mature > 0 => Some("known"),
+                _ if found.cards > 0 => Some("learning"),
+                _ => None,
+            };
+            if said == Some(*state) {
+                continue;
+            }
+            // Dated 1970: an imported word was not learned today.
+            tx.execute(
+                "INSERT INTO word_status (language, word, reading, state, at)
+                 VALUES (?1, ?2, ?3, ?4, 0)",
+                params![language, word, reading, state],
+            )?;
+            tx.execute(
+                "INSERT INTO word_origin VALUES (?1, ?2, 'manatan')",
+                [language, word],
+            )?;
+            imported += 1;
+        }
+        tx.commit()?;
+        Ok(imported)
+    }
+
+    /// Statuses that were set, as word, reading, state and whether an import set it.
+    pub fn set_words(&self, language: &str) -> Result<Vec<(String, String, String, bool)>> {
+        let mut query = self.0.prepare(
+            "SELECT s.word, s.reading, s.state, o.origin IS NOT NULL FROM word_status s
+             LEFT JOIN word_origin o ON o.language = s.language AND o.word = s.word
+             WHERE s.language = ?1",
+        )?;
+        let rows = query
+            .query_map([language], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Words with a card, as the card field holds them, with a reading and whether one is mature.
+    pub fn card_words(&self, mature_days: f64) -> Result<Vec<(String, String, bool)>> {
+        let mut query = self.0.prepare(
+            "SELECT json_extract(fields, '$[0][1]'),
+                    COALESCE(MAX((SELECT json_extract(f.value, '$[1]') FROM json_each(cards.fields) f
+                                  WHERE json_extract(f.value, '$[0]') = 'ExpressionReading')), ''),
+                    MAX(state = 2 AND stability >= ?1)
+             FROM cards WHERE json_extract(fields, '$[0][0]') = 'Expression'
+             GROUP BY 1",
+        )?;
+        let rows = query
+            .query_map([mature_days], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
     }
 }
 
