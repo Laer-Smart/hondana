@@ -127,6 +127,8 @@ marks and reading positions of these manga are kept in Suwayomi.
 
 While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
 you follow there. Chapters and progress stay in Manatan, and new manga are still added there.
+The same Manatan recognises the text on a page, which the reader needs for tapping words. With
+its `lens` engine the page picture is sent to Google Lens.
 
 ## Roadmap
 
