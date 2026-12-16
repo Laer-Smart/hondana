@@ -1,6 +1,7 @@
 //! The word-tapping reader: see `docs/reader.md`.
 
 mod card;
+pub(crate) mod line;
 mod ocr;
 mod words;
 
@@ -305,9 +306,32 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
         return Ok(missing());
     };
     let bubble = words::bubble(&app.data, block)?;
-    let Some(word) = bubble.words.get(token) else {
+    if token >= bubble.words.len() {
         return Ok(missing());
-    };
+    }
+    let picture = || library::picture_of(&app.data, &at.m, &at.c, at.p).ok();
+    keep(
+        app,
+        at.key(),
+        &bubble,
+        token,
+        || picture().map(|p| p.1),
+        None,
+    )
+}
+
+/// Makes a card for one word of a bubble, unless there is one, and marks the word as being
+/// learned. `picture` is the page the bubble is cut from; `deck` is a deck and tag other than
+/// the manga ones.
+fn keep(
+    app: &Shared,
+    at: PageKey,
+    bubble: &words::Bubble,
+    token: usize,
+    picture: impl FnOnce() -> Option<Vec<u8>>,
+    deck: Option<(&str, &str)>,
+) -> anyhow::Result<Response> {
+    let word = &bubble.words[token];
     let Some(term) = word.token.term.as_deref().filter(|_| word.learnable) else {
         return Ok(refuse(StatusCode::BAD_REQUEST, "not a word to learn"));
     };
@@ -322,15 +346,14 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
     let new = if existed {
         None
     } else {
-        let picture = library::picture_of(&app.data, &at.m, &at.c, at.p).ok();
+        let picture = picture();
         let (_, settings) = services(&app.data);
-        Some(card::make(
-            &app.media,
-            &settings,
-            picture.as_ref().map(|p| p.1.as_slice()),
-            &bubble,
-            token,
-        )?)
+        let mut card = card::make(&app.media, &settings, picture.as_deref(), bubble, token)?;
+        if let Some((deck, tag)) = deck {
+            card.deck = deck.into();
+            card.tags = vec![tag.into()];
+        }
+        Some(card)
     };
     let store = store(app);
     if let Some(new) = new {
@@ -349,7 +372,7 @@ fn save_word(app: &Shared, at: &At, bubble: usize, token: usize) -> anyhow::Resu
         reading: reading.to_owned(),
         gloss: word.token.gloss.clone().unwrap_or_default(),
     };
-    store.record_collected(at.key(), &collected, Utc::now())?;
+    store.record_collected(at, &collected, Utc::now())?;
     Ok(Json(json!({ "status": "learning", "existed": existed })).into_response())
 }
 

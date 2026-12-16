@@ -65,13 +65,29 @@ function tabs(kind) {
   return nav;
 }
 
-// Light novels and anime are only listed: hondana cannot read or play them yet.
+async function anime(current) {
+  const r = await fetch('api/anime');
+  if (!r.ok) throw new Error('request failed (' + r.status + ')');
+  const found = await r.json();
+  if (!current()) return;
+  const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs('anime')];
+  if (found.error) parts.push(note(found.error, 'error'));
+  if (found.series.length) {
+    parts.push(el('ul', { className: 'list' }, ...found.series.map(s => el('li', {},
+      el('a', { href: 'watch?' + new URLSearchParams({ s: s.key }) }, el('b', { textContent: s.title }))))));
+  } else {
+    parts.push(empty('No anime', 'Put a folder for each series, with MP4 or WebM files and their subtitles, in anime/ in the data folder.'));
+  }
+  main.replaceChildren(...parts);
+}
+
+// Light novels are only listed: hondana cannot read them yet.
 async function other(current, kind) {
   const found = await api('/other?' + new URLSearchParams({ kind }));
   if (!current()) return;
   const [title] = KINDS[kind];
   const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs(kind)];
-  const cannot = 'hondana cannot ' + (kind === 'anime' ? 'play anime' : 'read light novels') + ' yet.';
+  const cannot = 'hondana cannot read light novels yet.';
   if (found.error) parts.push(note(found.error, 'error'));
   if (found.items.length) {
     parts.push(note(cannot + ' These are in your Manatan:'), el('ul', {}, ...found.items.map(name => el('li', { textContent: name }))));
@@ -291,7 +307,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, source: search, manga, novels: c => other(c, 'novels'), anime: c => other(c, 'anime') };
+  const views = { add: sources, source: search, manga, novels: c => other(c, 'novels'), anime };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
   });

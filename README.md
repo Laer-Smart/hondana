@@ -141,6 +141,20 @@ you follow there. Chapters and progress stay in Manatan, and new manga are still
 The same Manatan recognises the text on a page, which the reader needs for tapping words. With
 its `lens` engine the page picture is sent to Google Lens.
 
+## Anime
+
+The library's Anime tab plays your own files, with the Japanese subtitle under the picture. Tap a
+word to pause, look it up and make a card. Buttons go to the previous or next line or repeat it.
+
+```
+anime/A Series/Episode 1.mp4
+anime/A Series/Episode 1.ja.srt    or .vtt, .ass; UTF-8 or UTF-16
+```
+
+MP4 and WebM play; hondana converts nothing, so MKV does not. With `HONDANA_MANATAN`, anime kept
+there is listed too, and plays when its source gives a plain video file (not HLS or DASH). Agents
+use the API described at the top of `src/anime.rs`.
+
 ## Roadmap
 
 In the order needed to stop using Manatan:
@@ -153,7 +167,8 @@ In the order needed to stop using Manatan:
 - [x] Photographing a printed page
 - [ ] OCR without a running Manatan
 - [x] Manga library and reader, with online sources through Suwayomi-Server
-- [ ] Novels and anime, if they turn out to be needed
+- [x] Anime with subtitles
+- [ ] Novels, if they turn out to be needed
 
 ## Running it on a server
 
