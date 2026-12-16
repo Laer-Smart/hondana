@@ -91,3 +91,18 @@ The full dictionary entry for the peek card's "more" is the existing
 - `/library` the shelf, and a manga as a Notion page: cover, title, properties (chapters, unread,
   progress), chapters as a table.
 - `/read?m=&c=` the reader. Manga pages link here.
+
+## Light novels
+EPUB files in `novels/` in the data folder (or added from the Light novels tab, 100 MB at most),
+and the novels of the Manatan at `HONDANA_MANATAN`, which is only read: a book is copied to
+`cache/novels/` when first opened, and the place in it is kept by hondana.
+
+`n` is the novel's key, `c` a chapter and `b` a paragraph, both counted from 0.
+- `GET /api/novels`, `GET /api/novels/book?n=` (chapters and saved place)
+- `GET /api/novels/text?n=&c=` plain text; `GET /api/novels/chapter?n=&c=` with furigana and pictures
+- `GET /api/novels/words?n=&c=&b=0,1,2` words with their status, 30 paragraphs at most
+- `POST /api/novels/collect` `{n, c, b, token}` makes a card in the Novels deck
+- `POST /api/novels/position` `{n, c, b}`
+- `POST /api/novels/upload?name=` with the file as `application/epub+zip`
+
+Over MCP: `list_novels`, `novel_chapters`, `read_novel`.

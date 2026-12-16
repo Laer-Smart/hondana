@@ -4,6 +4,7 @@ mod cards_api;
 mod dictionary;
 mod library;
 mod manatan;
+mod novels;
 mod read;
 mod render;
 mod store;

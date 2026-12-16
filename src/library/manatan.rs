@@ -57,13 +57,6 @@ struct Listed {
     last_page_read: Option<i64>,
 }
 
-fn title_of(item: &Value) -> Option<String> {
-    let title = item["title"]
-        .as_str()
-        .or_else(|| item["metadata"]["title"].as_str())?;
-    Some(title.chars().take(300).collect())
-}
-
 fn chapters(mut listed: Vec<Listed>) -> Vec<Chapter> {
     listed.sort_by_key(|c| c.index);
     listed
@@ -143,28 +136,6 @@ impl Manatan {
                 in_library: true,
             })
             .collect())
-    }
-
-    /// The titles of the light novels or anime kept there, which hondana only lists.
-    pub(super) fn others(&self, anime: bool) -> Result<Vec<String>> {
-        // The novels live beside /api/v1, not under it.
-        let found: Vec<Value> = if anime {
-            self.get("/anime/library")?
-        } else {
-            let base = self.base.trim_end_matches("/v1");
-            let mut response = self
-                .agent
-                .get(format!("{base}/novels"))
-                .call()
-                .map_err(unreachable)?;
-            response
-                .body_mut()
-                .with_config()
-                .limit(MAX_ANSWER)
-                .read_json()
-                .map_err(unreachable)?
-        };
-        Ok(found.iter().filter_map(title_of).collect())
     }
 
     pub(super) fn manga(&self, id: i64, refresh: bool) -> Result<Manga> {

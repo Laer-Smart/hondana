@@ -81,23 +81,6 @@ async function anime(current) {
   main.replaceChildren(...parts);
 }
 
-// Light novels are only listed: hondana cannot read them yet.
-async function other(current, kind) {
-  const found = await api('/other?' + new URLSearchParams({ kind }));
-  if (!current()) return;
-  const [title] = KINDS[kind];
-  const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs(kind)];
-  const cannot = 'hondana cannot read light novels yet.';
-  if (found.error) parts.push(note(found.error, 'error'));
-  if (found.items.length) {
-    parts.push(note(cannot + ' These are in your Manatan:'), el('ul', {}, ...found.items.map(name => el('li', { textContent: name }))));
-    if (found.open) parts.push(el('a', { className: 'button', href: found.open, textContent: 'Open in Manatan' }));
-  } else {
-    parts.push(empty('No ' + title.toLowerCase(), cannot));
-  }
-  main.replaceChildren(...parts);
-}
-
 async function library(current) {
   const shelf = await api('');
   if (!current()) return;
@@ -307,7 +290,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, source: search, manga, novels: c => other(c, 'novels'), anime };
+  const views = { add: sources, source: search, manga, novels: novelShelf, anime };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
   });

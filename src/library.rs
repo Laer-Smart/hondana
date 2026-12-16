@@ -147,7 +147,7 @@ pub(crate) fn picture_of(
 }
 
 /// Only what looks like a raster picture is passed on, whatever its name or sender says.
-fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
+pub(crate) fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     let kind = match bytes.as_slice() {
         [0x89, b'P', b'N', b'G', ..] => "image/png",
         [0xff, 0xd8, 0xff, ..] => "image/jpeg",
@@ -289,32 +289,6 @@ async fn shelf(
             "error": error, "manga": manga
         }))
         .into_response())
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-struct Other {
-    kind: String,
-}
-
-async fn other(Extension(manatan): Bridge, Query(other): Query<Other>) -> Result<Response> {
-    blocking(move || {
-        let anime = match other.kind.as_str() {
-            "anime" => true,
-            "novels" => false,
-            _ => return Err(Error::not_found()),
-        };
-        let (items, error) = match manatan.as_ref().as_ref().map(|m| m.others(anime)) {
-            Some(Ok(items)) => (items, None),
-            Some(Err(e)) => (Vec::new(), Some(e.1)),
-            None => (Vec::new(), None),
-        };
-        // Where this install shows Manatan's own pages, if it does.
-        let open = std::env::var("HONDANA_MANATAN_PAGES")
-            .ok()
-            .filter(|_| !items.is_empty());
-        Ok(Json(json!({ "items": items, "error": error, "open": open })).into_response())
     })
     .await
 }
@@ -522,7 +496,6 @@ fn routes(source: Option<Suwayomi>, manatan: Option<Manatan>) -> Router<Shared> 
             get(|| async { file("text/css", include_str!("web/library.css")) }),
         )
         .route("/api/library", get(shelf))
-        .route("/api/library/other", get(other))
         .route("/api/library/sources", get(sources))
         .route("/api/library/search", post(search))
         .route("/api/library/manga", post(manga))

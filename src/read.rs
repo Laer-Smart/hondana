@@ -340,6 +340,39 @@ struct Collect {
     text: Option<String>,
 }
 
+/// A text that was not photographed, cut into words as a bubble is.
+pub(crate) fn bubble_of(data: &Path, text: String) -> anyhow::Result<words::Bubble> {
+    let block = ocr::Block {
+        text,
+        rect: Default::default(),
+        vertical: false,
+        lines: Vec::new(),
+        segments: Vec::new(),
+    };
+    words::bubble(data, &block)
+}
+
+/// The words of a bubble with what each is to the reader, without boxes.
+pub(crate) fn tokens(app: &Shared, bubble: &words::Bubble) -> anyhow::Result<serde_json::Value> {
+    let store = store(app);
+    let tokens = bubble
+        .words
+        .iter()
+        .map(|w| {
+            let t = &w.token;
+            let status = match t.term.as_deref().filter(|_| w.learnable) {
+                Some(term) => Some(status(&store, term)?),
+                None => None,
+            };
+            Ok(
+                json!({ "text": t.text, "term": t.term, "reading": t.reading,
+                       "gloss": t.gloss, "status": status }),
+            )
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(tokens.into())
+}
+
 /// One bubble as the page view numbers them, or `None`.
 fn one_bubble(app: &Shared, at: &At, bubble: usize) -> anyhow::Result<Option<words::Bubble>> {
     let Some(page) = cached(app, at)? else {
@@ -365,7 +398,7 @@ fn save_word(
         return Ok(missing());
     };
     let Some(word) = bubble.words.get(token) else {
-        return Ok(missing());
+        return Ok(refuse(StatusCode::NOT_FOUND, "no such word on this page"));
     };
     if text.is_some_and(|t| t != word.token.text) {
         return Ok(changed());
@@ -384,7 +417,7 @@ fn save_word(
 /// Makes a card for one word of a bubble, unless there is one, and marks the word as being
 /// learned. `picture` is the page the bubble is cut from; `deck` is a deck and tag other than
 /// the manga ones.
-fn keep(
+pub(crate) fn keep(
     app: &Shared,
     at: PageKey,
     bubble: &words::Bubble,
