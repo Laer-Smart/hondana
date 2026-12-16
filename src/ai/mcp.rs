@@ -124,6 +124,15 @@ fn tools() -> Value {
             &[],
         ),
         tool(
+            "get_progress",
+            "How much of each JLPT level's words and kanji the user knows and is learning, and \
+             how many sentence cards there are. Give `show` to also get the entries of one group.",
+            true,
+            json!({ "show": { "type": "string",
+                              "enum": ["N5", "N4", "N3", "N2", "N1", "Other", "sentences"] } }),
+            &[],
+        ),
+        tool(
             "set_word_status",
             "Set the status of words. \"unknown\" takes a status back, so the cards decide.",
             false,
@@ -441,6 +450,10 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
                 &arguments(args)?,
             )?)?)
         }
+        "get_progress" => {
+            let store = Store::open(data)?;
+            crate::progress::summary(&store, data, &arguments(args)?)
+        }
         "set_word_status" => {
             let store = Store::open(data)?;
             let changed = crate::words::set(&store, &arguments(args)?)?;
@@ -691,7 +704,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 11);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");

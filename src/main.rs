@@ -5,6 +5,7 @@ mod dictionary;
 mod library;
 mod manatan;
 mod novels;
+mod progress;
 mod read;
 mod render;
 mod store;

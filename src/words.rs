@@ -16,7 +16,7 @@ use crate::cards_api::{self, MATURE_DAYS};
 use crate::store::Store;
 use crate::web::{Failure, Shared};
 
-const LANGUAGE: &str = "ja";
+pub(crate) const LANGUAGE: &str = "ja";
 const PAGE: usize = 100;
 const MAX_PAGE: usize = 500;
 /// The longest thing taken for a word, in characters.
@@ -61,7 +61,7 @@ pub struct Wanted {
 }
 
 /// The reverse of how a word is written into a card field.
-fn unescaped(field: &str) -> String {
+pub(crate) fn unescaped(field: &str) -> String {
     [
         ("&lt;", "<"),
         ("&gt;", ">"),
@@ -76,8 +76,9 @@ fn unescaped(field: &str) -> String {
     .fold(field.trim().to_owned(), |s, (from, to)| s.replace(from, to))
 }
 
-/// Words with a status or a card, in order. A status that was set wins over the cards.
-pub fn list(store: &Store, wanted: &Wanted) -> Result<Listing> {
+/// Every word with a status or a card: its reading, state and who said so. A status that was
+/// set wins over the cards.
+pub(crate) fn all(store: &Store) -> Result<BTreeMap<String, (String, String, &'static str)>> {
     let mut all = BTreeMap::new();
     for (front, reading, mature) in store.card_words(MATURE_DAYS)? {
         // A front with markup is not a word.
@@ -98,6 +99,11 @@ pub fn list(store: &Store, wanted: &Wanted) -> Result<Listing> {
         }
         (entry.1, entry.2) = (state, by);
     }
+    Ok(all)
+}
+
+/// One page of the words that match, in order.
+pub fn list(store: &Store, wanted: &Wanted) -> Result<Listing> {
     let query = wanted.query.trim().to_lowercase();
     let limit = wanted.limit.unwrap_or(PAGE).clamp(1, MAX_PAGE);
     let mut listing = Listing {
@@ -105,7 +111,7 @@ pub fn list(store: &Store, wanted: &Wanted) -> Result<Listing> {
         counts: Counts::default(),
         words: Vec::new(),
     };
-    for (word, (reading, state, by)) in all {
+    for (word, (reading, state, by)) in all(store)? {
         if !word.to_lowercase().contains(&query) && !reading.contains(&query) {
             continue;
         }
