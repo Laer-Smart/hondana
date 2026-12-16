@@ -235,7 +235,8 @@ pub fn bubble(data: &Path, block: &Block) -> Result<Bubble> {
             index += count;
             Word {
                 boxes: merge(of_word, block.vertical),
-                learnable: token.term.as_deref().is_some_and(learnable),
+                // A lone kana on the page is a sound or an ending, whatever it was taken for.
+                learnable: token.term.as_deref().is_some_and(learnable) && learnable(&token.text),
                 token,
             }
         })

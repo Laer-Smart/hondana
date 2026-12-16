@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::ai::furigana::{is_kana, is_kanji};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -96,6 +97,27 @@ fn block(value: &Value, aspect: f64) -> Option<Block> {
     })
 }
 
+/// Furigana is sometimes recognised a second time, often wrongly, as a little block of its own
+/// lying inside the bubble it belongs to.
+fn is_stray_reading(small: &Block, blocks: &[Block]) -> bool {
+    let kana = small
+        .text
+        .chars()
+        .all(|c| is_kana(c) || !c.is_alphanumeric());
+    if !kana || small.text.chars().count() > 6 {
+        return false;
+    }
+    let [x, y, width, height] = small.rect;
+    blocks.iter().any(|b| {
+        let [bx, by, bw, bh] = b.rect;
+        let across = (x + width).min(bx + bw) - x.max(bx);
+        let down = (y + height).min(by + bh) - y.max(by);
+        b.text.chars().any(is_kanji)
+            && bw * bh > 2.0 * width * height
+            && across.max(0.0) * down.max(0.0) >= 0.8 * width * height
+    })
+}
+
 /// Manga order: rows from the top, each row from the right.
 fn in_reading_order(mut blocks: Vec<Block>) -> Vec<Block> {
     blocks.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
@@ -123,7 +145,7 @@ pub fn parse(answer: &Value, aspect: f64) -> Result<Page> {
         bail!("the OCR answer is not a list");
     };
     let mut left = MAX_PAGE_TEXT;
-    let blocks = found
+    let mut blocks: Vec<Block> = found
         .iter()
         .take(MAX_BLOCKS)
         .filter_map(|b| block(b, aspect))
@@ -133,6 +155,12 @@ pub fn parse(answer: &Value, aspect: f64) -> Result<Page> {
             fits
         })
         .collect();
+    let stray: Vec<bool> = blocks
+        .iter()
+        .map(|b| is_stray_reading(b, &blocks))
+        .collect();
+    let mut stray = stray.into_iter();
+    blocks.retain(|_| !stray.next().unwrap_or(false));
     Ok(Page {
         aspect,
         blocks: in_reading_order(blocks),
@@ -222,6 +250,18 @@ mod tests {
 
     fn a_block(text: &str, x: f64, y: f64) -> Value {
         json!({ "text": text, "tightBoundingBox": { "x": x, "y": y, "width": 0.1, "height": 0.2 } })
+    }
+
+    #[test]
+    fn stray_furigana_is_dropped() {
+        let answer = json!([
+            { "text": "懐かしい", "tightBoundingBox": { "x": 0.4, "y": 0.6, "width": 0.06, "height": 0.08 } },
+            { "text": "ぐわ", "tightBoundingBox": { "x": 0.43, "y": 0.61, "width": 0.03, "height": 0.015 } },
+            { "text": "ねえ", "tightBoundingBox": { "x": 0.1, "y": 0.1, "width": 0.05, "height": 0.05 } }
+        ]);
+        let page = parse(&answer, 0.7).unwrap();
+        let texts: Vec<_> = page.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts, ["ねえ", "懐かしい"]);
     }
 
     #[test]
