@@ -1,2 +1,40 @@
 <!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
 <title>hondana reader</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="read.css">
+<body>
+<main id="stage" aria-label="Manga page"><div id="slide"></div></main>
+<div id="notes" hidden></div>
+<div id="ui">
+  <div id="line" aria-hidden="true"><i></i></div>
+  <div id="chip" role="status" hidden></div>
+  <header id="top" class="bar" hidden>
+    <a id="back" class="icon" aria-label="Back to the manga"></a>
+    <div class="titles"><strong id="title"></strong><span id="chapter"></span></div>
+    <button id="find" class="icon" type="button" aria-label="Search" data-palette></button>
+    <button id="marks" class="icon" type="button" aria-label="Highlighter marks"></button>
+    <button id="gear" class="icon" type="button" aria-label="Reader settings" aria-expanded="false" aria-controls="settings"></button>
+  </header>
+  <footer id="bottom" class="bar" hidden>
+    <div class="scrub">
+      <span id="count"></span>
+      <input id="slider" type="range" min="1" max="1" aria-label="Page">
+    </div>
+    <p id="tally"></p>
+  </footer>
+  <div id="settings" class="popover" role="group" aria-label="Reader settings" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <section id="sheet" role="dialog" aria-label="Word" tabindex="-1" hidden></section>
+</div>
+<dialog id="keys" aria-labelledby="keys-title"></dialog>
+<script src="gloss.js"></script>
+<script type="module" src="read.js"></script>
+<script src="palette.js"></script>
