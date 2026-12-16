@@ -146,10 +146,12 @@ its `lens` engine the page picture is sent to Google Lens.
 In the order needed to stop using Manatan:
 
 - [x] Import from Manatan, FSRS review with audio and pictures
-- [ ] Create cards: the card API that Manatan add-ons already use, so they work unchanged
+- [x] Create cards: the card API that Manatan add-ons already use, so they work unchanged
 - [x] Dictionaries (Yomitan format) with tap-to-look-up
-- [ ] Known-word status
-- [ ] OCR, and photographing a printed page
+- [x] Known-word status, set while reading
+- [ ] Bring known words over from Manatan
+- [x] Photographing a printed page
+- [ ] OCR without a running Manatan
 - [x] Manga library and reader, with online sources through Suwayomi-Server
 - [ ] Novels and anime, if they turn out to be needed
 
