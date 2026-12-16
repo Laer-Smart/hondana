@@ -1,38 +1,52 @@
-[hidden]{display:none!important}
-h1{font-size:20px;line-height:1.35;margin:0 0 6px;overflow-wrap:anywhere}
-.note{color:#9aa3ad;font-size:14px;overflow-wrap:anywhere}
-.error{color:#f2a19b}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:14px 10px}
-.tile{position:relative;color:inherit;min-width:0}
-.tile img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:#1a1e24;border-radius:8px}
-.tile span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
-.tile b{position:absolute;top:6px;right:6px;min-width:22px;padding:0 6px;border-radius:11px;background:#8ab4f8;color:#111418;font-size:12px;text-align:center}
-.button{display:block;width:100%;margin:12px 0;text-align:center}
-a.button{font:inherit;color:inherit;background:#232830;border:1px solid #3a404a;border-radius:10px;padding:12px}
-a.primary{background:#8ab4f8;border-color:#8ab4f8;color:#111418;font-weight:600}
-.row{display:flex;gap:8px;margin:12px 0}
-.row input{flex:1;min-width:0;font:inherit;color:inherit;background:#1a1e24;border:1px solid #3a404a;border-radius:10px;padding:10px 12px}
-.item{display:flex;justify-content:space-between;gap:12px;padding:14px 4px;border-bottom:1px solid #2a2f37;color:inherit;overflow-wrap:anywhere}
-.item small{color:#9aa3ad;flex:none}
-.item.read{color:#6f7883}
-.head{display:flex;gap:14px;align-items:flex-start}
-.head img{width:96px;flex:none;border-radius:8px}
-.head div{min-width:0}
+/* The shelf, and a manga as a page: cover, title, properties, chapters. */
+.titlebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px }
+.search { display: flex; gap: 8px; margin-bottom: 20px }
+.search input { flex: 1 }
+.more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px }
 
-body.viewer{overflow:hidden}
-#reader{position:fixed;inset:0;background:#000;z-index:10}
-.stage{position:absolute;inset:0;display:flex;overflow:auto;touch-action:pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.stage.zoomed{touch-action:auto}
-.page{position:relative;margin:auto;line-height:0}
-.page img{max-width:100vw;max-height:100vh;max-height:100dvh}
-.layer{position:absolute;inset:0;line-height:1.4}
-.message{margin:auto;padding:24px;text-align:center}
-.message button,.message a{min-width:220px}
-.bar{position:absolute;left:0;right:0;display:flex;align-items:center;gap:12px;padding:10px 16px;background:rgba(26,30,36,.94)}
-.bar.top{top:0;padding-top:calc(10px + env(safe-area-inset-top))}
-.bar.bottom{bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-.bar a{flex:none;padding:6px 0}
-.bar .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar .count{flex:none;font-variant-numeric:tabular-nums;color:#9aa3ad}
-.bar input{flex:1;min-width:0;direction:rtl;height:32px}
-.status{position:absolute;left:0;right:0;top:45%;text-align:center;color:#9aa3ad;pointer-events:none}
+main:has(.manga-page) { max-width: none; padding-top: 0 }
+.manga-page { position: relative }
+.sheet { max-width: 824px; margin: 0 auto }
+.banner { height: 132px; margin: 0 -16px; overflow: hidden; background: var(--panel) }
+.banner img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.3); filter: blur(16px) saturate(1.2); opacity: .7 }
+.cover.poster { position: relative; width: 108px; margin: -72px 0 16px; box-shadow: 0 0 0 4px var(--paper) }
+.sheet > .back {
+  position: absolute; top: 10px; left: 0; margin: 0; padding: 0 12px;
+  background: var(--paper); color: var(--ink); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line);
+}
+@media (min-width: 860px) {
+  .banner { height: 220px; margin: 0 -48px }
+  .cover.poster { width: 148px; margin-top: -108px }
+  .sheet > .back { top: 16px; left: -24px }
+}
+
+.properties { display: grid; grid-template-columns: 104px minmax(0, 1fr); margin: 14px 0 18px; font-size: 14px }
+.properties dt, .properties dd { display: flex; align-items: center; min-height: 34px; margin: 0; overflow-wrap: anywhere }
+.properties dt { color: var(--soft) }
+.progress { display: flex; align-items: center; gap: 10px; width: 100% }
+progress { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; max-width: 240px; height: 6px; border: 0; border-radius: 3px; background: var(--grey-bg); overflow: hidden }
+progress::-webkit-progress-bar { background: var(--grey-bg) }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 3px }
+progress::-moz-progress-bar { background: var(--accent) }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px }
+.actions .primary { flex: 1 1 100%; min-height: 48px; overflow-wrap: anywhere }
+@media (min-width: 560px) { .actions .primary { flex: 0 1 auto; padding: 8px 28px } }
+
+.about { margin: 8px 0; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere }
+.about.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px }
+.tools input { flex: 1 1 180px }
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px }
+th { padding: 8px; font-size: 13px; font-weight: 500; text-align: left; color: var(--soft); border-bottom: 1px solid var(--line) }
+th:last-child { width: 96px }
+td { padding: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+td a { display: flex; align-items: center; min-height: 48px; padding: 6px 8px; text-decoration: none }
+td:last-child { padding: 0 8px }
+tbody tr:hover { background: var(--hover) }
+tr.read td a { color: var(--soft) }
+tr.next td a { font-weight: 600 }
+td .tag { margin: 0 }
+.sentinel { display: flex; justify-content: center; padding: 16px 0 }

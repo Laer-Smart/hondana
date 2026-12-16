@@ -60,12 +60,16 @@ async function list(mine) {
   if (mine !== visit) return;
   const camera = picker('Take a photo', {}, 'big');
   camera.querySelector('input').setAttribute('capture', 'environment');
-  const note = p => p.stage === 'done' ? (p.cards ? p.added + ' new cards' : 'explained')
-    : p.stage === 'error' ? 'failed, open to retry' : p.stage === 'stopped' ? 'open to continue' : 'working';
+  const note = p => p.stage === 'done' ? [p.cards ? p.added + ' new cards' : 'Explained', 'green']
+    : p.stage === 'error' ? ['Failed, open to retry', 'red'] : p.stage === 'stopped' ? ['Open to continue', 'yellow'] : ['Working', 'blue'];
+  const grid = el('div', { className: 'pages' }, ...pages.map(p => el('a', { href: '#' + p.id },
+    el('img', { src: image(p.id), loading: 'lazy', alt: '' }), el('b', { textContent: 'Page ' + p.number }),
+    el('span', { className: 'tag ' + note(p)[1], textContent: note(p)[0] }))));
   main.replaceChildren(
+    el('h1', { textContent: 'Paperback' }),
+    el('p', { className: 'state', textContent: 'Photograph a printed page to read it here.' }),
     el('div', { className: 'shoot' }, camera, picker('Choose pictures', { multiple: true }, '')),
-    el('div', { className: 'pages' }, ...pages.map(p => el('a', { href: '#' + p.id },
-      el('img', { src: image(p.id), loading: 'lazy', alt: '' }), 'Page ' + p.number + ' · ' + note(p)))));
+    pages.length ? grid : el('div', { className: 'empty', textContent: 'No pages yet.' }));
 }
 
 // Text in chunks, each with its reading above it when it has one.
@@ -91,7 +95,7 @@ function card(b) {
     el('div', { className: 'who', textContent: [b.speaker, b.kind].filter(Boolean).join(' · ') }),
     el('div', { className: 'jp', lang: 'ja' }, ...ruby(b.chunks)));
   if (b.reading) node.append(el('div', { className: 'state', lang: 'ja', textContent: b.reading }));
-  node.append(el('button', { textContent: '▶ Listen', onclick: () => speak(b) }),
+  node.append(el('button', { type: 'button', textContent: '▶ Listen', onclick: () => speak(b) }),
     fold('Translation', el('div', { textContent: b.meaning })));
   if (b.grammar.length) node.append(fold('Grammar (' + b.grammar.length + ')',
     el('ul', {}, ...b.grammar.map(g => el('li', {}, el('b', { textContent: g.pattern }), ': ' + g.note)))));
@@ -131,7 +135,8 @@ async function page(id, mine) {
   const seen = JSON.stringify(p);
   if (main.dataset.seen !== seen) {
     main.dataset.seen = seen;
-    const parts = [el('img', { className: 'photo', src: image(id), alt: 'The page' }), state];
+    const parts = [el('a', { className: 'back', href: '#', textContent: '‹ Paperback' }),
+      el('img', { className: 'photo', src: image(id), alt: 'The page' }), state];
     if (p.summary) parts.push(fold('Page summary', el('p', { textContent: p.summary })));
     main.replaceChildren(...parts, ...p.bubbles.map(card));
   }
@@ -140,7 +145,8 @@ async function page(id, mine) {
 
 function fail(e) {
   main.dataset.seen = '';
-  main.replaceChildren(el('p', { textContent: e.message }));
+  main.replaceChildren(el('a', { className: 'back', href: '#', textContent: '‹ Paperback' }),
+    el('p', { className: 'error', role: 'alert', textContent: e.message }));
 }
 
 function route() {
@@ -151,5 +157,6 @@ function route() {
   (/^[0-9a-f]{32}$/.test(id) ? page(id, mine) : list(mine)).catch(fail);
 }
 
-addEventListener('hashchange', route);
+document.querySelector('[data-skip]').addEventListener('click', e => { e.preventDefault(); main.focus(); });
+addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
 route();

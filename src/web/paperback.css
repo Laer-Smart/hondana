@@ -1,15 +1,25 @@
-.shoot{display:grid;gap:10px;margin-bottom:16px}
-.shoot label{display:block;text-align:center;background:#232830;border:1px solid #3a404a;border-radius:10px;padding:12px;cursor:pointer}
-.shoot label.big{padding:28px;font-size:20px}
-.shoot input{display:none}
-.shoot .busy{opacity:.6}
-.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
-.pages a{color:inherit;font-size:13px}
-.pages img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block}
-.photo{display:block;max-width:100%;margin:0 auto 12px;border-radius:8px}
-.state{color:#9aa3ad}
-.bubble{background:#1a1e24;border-radius:10px;padding:14px;margin-bottom:10px;overflow-wrap:anywhere}
-.who{font-size:12px;color:#9aa3ad}
-.jp{font-size:22px;line-height:2}
-.bubble button{margin:6px 0;padding:8px 14px}
-.bubble summary{padding:6px 0;color:#8ab4f8;cursor:pointer}
+/* Photos of printed pages. */
+main { max-width: 720px }
+.shoot { display: grid; gap: 8px; margin: 16px 0 28px }
+.shoot label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); font-weight: 500; text-align: center; cursor: pointer }
+.shoot label:hover { background: var(--hover) }
+.shoot label.big { min-height: 112px; font-size: 19px; background: var(--panel); border: 1px dashed var(--faint) }
+.shoot label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+/* Hidden to the eye, still reached by the keyboard. */
+.shoot input { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; opacity: 0 }
+.shoot .busy { opacity: .6 }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px }
+@media (min-width: 560px) { .pages { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) } }
+.pages a { min-width: 0; text-decoration: none; font-size: 13px }
+.pages img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; margin-bottom: 6px; background: var(--panel); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line) }
+.pages b { display: block; font-weight: 500 }
+.photo { display: block; margin: 0 auto 16px; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line) }
+.state { color: var(--soft) }
+.bubble { padding: 14px 16px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere }
+.who { font-size: 12px; color: var(--soft) }
+.jp { font-family: var(--serif-ja); font-size: 22px; line-height: 2 }
+.bubble button { margin: 6px 0 }
+summary { min-height: 44px; padding: 10px 0; color: var(--soft); cursor: pointer }
+
+/* A long state wraps under its picture. */
+.pages .tag { white-space: normal; margin-right: 0 }
