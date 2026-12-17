@@ -189,6 +189,9 @@ Chapters and progress stay in Manatan. Under **Extensions** you can add a reposi
 install, update and remove extensions. hondana ships with no repository and suggests none.
 Extensions run code on your Manatan, so only add repositories you trust.
 
+The cover of an online manga is saved in `covers/` in the data folder the first time it loads, so
+it stays when the source's link to it expires. Refreshing a manga fetches its cover again.
+
 Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/search`
 (`{"source", "query", "page"}`), `POST /api/library/add` (`{"key", "add"}`),
 `POST /api/library/manga` (`{"key", "refresh": true}` to fetch new chapters),

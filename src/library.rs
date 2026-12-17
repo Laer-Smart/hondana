@@ -11,6 +11,7 @@ mod suwayomi;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::extract::{Query, Request, State};
 use axum::http::{Method, StatusCode, header};
@@ -463,6 +464,63 @@ async fn icon(Extension(manatan): Bridge, Query(icon): Query<Icon>) -> Result<Re
     blocking(move || picture(extending(&manatan)?.icon(&icon.apk)?).map(image_response)).await
 }
 
+/// The cover of an online manga is kept here once it has been fetched: sources hand out cover
+/// links that expire, and Manatan goes on asking for the old one.
+fn saved_cover(data: &std::path::Path, key: &Key) -> Option<PathBuf> {
+    let name = match key {
+        Key::Local(_) => return None,
+        Key::Suwayomi(id) => format!("s-{id}"),
+        Key::Manatan(id) => format!("m-{id}"),
+    };
+    Some(data.join("covers").join(name))
+}
+
+/// The saved cover if there is one and it is not being renewed, else a fetched one, which is
+/// then saved. Only a picture is ever saved, so a failed renewal leaves the old one.
+fn kept(
+    path: &std::path::Path,
+    renew: bool,
+    fetch: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<(&'static str, Vec<u8>)> {
+    if !renew && let Ok(found) = std::fs::read(path) {
+        return picture(found);
+    }
+    let fetched = picture(fetch()?)?;
+    if let Err(e) = keep(path, &fetched.1) {
+        eprintln!("cover not saved: {e}");
+    }
+    Ok(fetched)
+}
+
+/// Writes beside the file and renames, so that half a cover is never read.
+fn keep(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let partial = path.with_extension(format!("{}.part", NEXT.fetch_add(1, Ordering::Relaxed)));
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(&partial, path)
+}
+
+fn cover_of(
+    data: &std::path::Path,
+    source: Option<&Suwayomi>,
+    manatan: Option<&Manatan>,
+    key: &Key,
+    renew: bool,
+) -> Result<(&'static str, Vec<u8>)> {
+    let fetch = || match key {
+        Key::Local(series) => local::cover(data, series),
+        Key::Suwayomi(id) => source.ok_or_else(Error::not_found)?.cover(*id),
+        Key::Manatan(id) => manatan.ok_or_else(Error::not_found)?.cover(*id),
+    };
+    match saved_cover(data, key) {
+        Some(path) => kept(&path, renew, fetch),
+        None => picture(fetch()?),
+    }
+}
+
 #[derive(Deserialize)]
 struct Show {
     key: String,
@@ -477,11 +535,17 @@ async fn manga(
     Json(show): Json<Show>,
 ) -> Result<Response> {
     blocking(move || {
-        let manga = match Key::parse(&show.key)? {
-            Key::Local(series) => local::manga(&app.data, &series)?,
-            Key::Suwayomi(id) => need(&source)?.manga(id, show.refresh)?,
-            Key::Manatan(id) => bridge(&manatan)?.manga(id, show.refresh)?,
+        let key = Key::parse(&show.key)?;
+        let manga = match &key {
+            Key::Local(series) => local::manga(&app.data, series)?,
+            Key::Suwayomi(id) => need(&source)?.manga(*id, show.refresh)?,
+            Key::Manatan(id) => bridge(&manatan)?.manga(*id, show.refresh)?,
         };
+        if show.refresh && saved_cover(&app.data, &key).is_some() {
+            let (source, manatan) = (source.as_ref().as_ref(), manatan.as_ref().as_ref());
+            // A cover that cannot be renewed is no reason to hold back the chapters.
+            drop(cover_of(&app.data, source, manatan, &key, true));
+        }
         Ok(Json(manga).into_response())
     })
     .await
@@ -588,12 +652,9 @@ async fn cover(
     Query(cover): Query<Cover>,
 ) -> Result<Response> {
     blocking(move || {
-        let bytes = match Key::parse(&cover.m)? {
-            Key::Local(series) => local::cover(&app.data, &series)?,
-            Key::Suwayomi(id) => need(&source)?.cover(id)?,
-            Key::Manatan(id) => bridge(&manatan)?.cover(id)?,
-        };
-        picture(bytes).map(image_response)
+        let key = Key::parse(&cover.m)?;
+        let (source, manatan) = (source.as_ref().as_ref(), manatan.as_ref().as_ref());
+        cover_of(&app.data, source, manatan, &key, false).map(image_response)
     })
     .await
 }
@@ -726,6 +787,27 @@ mod tests {
         );
         assert!(picture(b"<svg xmlns=".to_vec()).is_err());
         assert!(picture(b"<!doctype html>".to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_saved_cover_outlives_its_source() {
+        let data = std::env::temp_dir().join(format!("hondana-covers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let path = saved_cover(&data, &Key::Manatan(7)).unwrap();
+        let gone = || Err(Error(StatusCode::BAD_GATEWAY, "expired".into()));
+        let first = b"\x89PNG first".to_vec();
+        let second = b"\x89PNG second".to_vec();
+
+        assert!(kept(&path, false, gone).is_err());
+        assert!(kept(&path, false, || Ok(b"<html>".to_vec())).is_err());
+        assert!(!path.exists());
+        assert!(kept(&path, false, || Ok(first.clone())).is_ok());
+        assert_eq!(kept(&path, false, gone).ok().unwrap().1, first);
+        assert!(kept(&path, true, gone).is_err());
+        assert_eq!(kept(&path, false, gone).ok().unwrap().1, first);
+        assert!(kept(&path, true, || Ok(second.clone())).is_ok());
+        assert_eq!(kept(&path, false, gone).ok().unwrap().1, second);
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]
