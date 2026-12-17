@@ -199,6 +199,9 @@ your manga come from. Each followed manga is then added to Suwayomi's library, w
 chapters marked read and your place kept in the ones you are partway through. Manga and chapters
 are matched by their source and their address there, not by title.
 
+For Manatan's Komga manga, install Suwayomi's Komga extension and give it the same Komga address
+and sign-in.
+
 - Manatan is only read.
 - Nothing in Suwayomi goes backwards, so it is safe to run again, for example after
   installing a missing extension.

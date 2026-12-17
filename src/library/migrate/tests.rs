@@ -33,7 +33,10 @@ async fn graphql(State(kept): State<Shared>, Json(ask): Json<Value>) -> Json<Val
     // Manga 1 has chapters 11, 12 and 13.
     let found = |kept: &Kept, id| json!({ "id": id, "url": manga_url(id), "inLibrary": kept.in_library.contains(&id) });
     let data = if query.contains("sources{") {
-        json!({ "sources": { "nodes": [{ "id": "7", "name": "Invented", "lang": "ja" }] } })
+        json!({ "sources": { "nodes": [
+            { "id": "7", "name": "Invented", "lang": "ja" },
+            { "id": "12", "name": "Komga (ALL)", "lang": "all" },
+        ] } })
     } else if query.contains("fetchSourceManga") {
         // The second manga is only on the second page; the third is nowhere.
         let page = v["page"].as_i64().unwrap();
@@ -42,6 +45,7 @@ async fn graphql(State(kept): State<Shared>, Json(ask): Json<Value>) -> Json<Val
     } else if query.contains("mangas(condition") {
         let nodes: Vec<Value> = match v["url"].as_str() {
             Some("/manga/1") => vec![found(&kept, 1)],
+            Some("/manga/3") if v["source"] == "12" => vec![found(&kept, 3)],
             _ => vec![],
         };
         json!({ "mangas": { "nodes": nodes } })
@@ -56,7 +60,11 @@ async fn graphql(State(kept): State<Shared>, Json(ask): Json<Value>) -> Json<Val
             .chapters
             .range(id * 10..id * 10 + 10)
             .map(|(&c, &(read, page, pages))| {
-                json!({ "id": c, "url": format!("/chapter/{c}"), "isRead": read,
+                let url = match id {
+                    3 => format!("http://komga.invalid/api/v1/books/B{c}"),
+                    _ => format!("/chapter/{c}"),
+                };
+                json!({ "id": c, "url": url, "isRead": read,
                         "lastPageRead": page, "pageCount": pages })
             })
             .collect();
@@ -91,6 +99,7 @@ async fn category(Path(id): Path<i64>) -> Json<Value> {
             manga(9, "Gone", "7"),
             manga(4, "No Extension", "8"),
             manga(5, "Other Kind", "js:made-up"),
+            manga(3, "Shelved", "90000001"),
         ]),
         // Followed only in a category of its own, and also listed twice.
         _ => json!([manga(2, "Second Page", "7"), manga(1, "Invented Tale", "7")]),
@@ -111,6 +120,9 @@ async fn theirs(Path(id): Path<i64>) -> std::result::Result<Json<Value>, StatusC
             chapter(8, true, 0),
         ]))),
         2 => Ok(Json(json!([chapter(1, false, 40)]))),
+        3 => Ok(Json(
+            json!([{ "url": "B31", "name": "Book 1", "read": true }]),
+        )),
         _ => Err(StatusCode::NOT_FOUND),
     }
 }
@@ -157,7 +169,7 @@ fn a_dry_run_changes_no_library_or_progress() {
     assert!(kept.in_library.is_empty());
     assert_eq!(
         (report.followed, report.found, report.added, report.marked),
-        (5, 2, 2, 1)
+        (6, 3, 3, 2)
     );
     assert_eq!(report.placed, 2);
 }
@@ -166,10 +178,11 @@ fn a_dry_run_changes_no_library_or_progress() {
 fn progress_is_moved_once_and_never_lowered() {
     let (manatan, suwayomi, kept) = servers();
     let report = migrate(&manatan, &suwayomi, true).unwrap();
-    assert_eq!((report.added, report.marked, report.placed), (2, 1, 2));
+    assert_eq!((report.added, report.marked, report.placed), (3, 2, 2));
     {
         let kept = kept.lock().unwrap();
         assert_eq!(kept.chapters[&11], (true, 0, -1));
+        assert_eq!(kept.chapters[&31], (true, 0, -1));
         assert_eq!(kept.chapters[&12], (false, 3, 5));
         assert_eq!(kept.chapters[&13], (false, 0, -1));
         // Past the end in Manatan is the last page here.

@@ -18,6 +18,18 @@ use super::suwayomi::Suwayomi;
 /// How many pages of a source's search results are looked through for one manga.
 const SEARCH_PAGES: u32 = 5;
 
+/// Manatan's own Komga source. Suwayomi reads Komga through an extension, under another id.
+const MANATAN_KOMGA: &str = "90000001";
+
+/// What a chapter is matched by. Manatan names a Komga chapter by the book's id alone, the
+/// extension by the book's whole address.
+fn chapter_key(url: &str, komga: bool) -> &str {
+    match url.rsplit_once("/books/") {
+        Some((_, book)) if komga => book,
+        _ => url,
+    }
+}
+
 /// A manga or chapter list entry that was not fully moved, and why.
 pub(crate) type Problem = (String, String);
 
@@ -173,12 +185,20 @@ fn stored(suwayomi: &Suwayomi, manga: i64) -> super::Result<Vec<Ours>> {
 }
 
 /// Suwayomi's chapters of a manga, asking the source when a wanted one is not among them.
-fn chapters(suwayomi: &Suwayomi, manga: i64, wanted: &[Theirs]) -> super::Result<Vec<Ours>> {
+fn chapters(
+    suwayomi: &Suwayomi,
+    manga: i64,
+    wanted: &[Theirs],
+    komga: bool,
+) -> super::Result<Vec<Ours>> {
     let known = stored(suwayomi, manga)?;
-    let urls: BTreeSet<&str> = known.iter().map(|c| c.url.as_str()).collect();
-    let missing = wanted
-        .iter()
-        .any(|c| c.started() && c.url.as_deref().is_none_or(|u| !urls.contains(u)));
+    let urls: BTreeSet<&str> = known.iter().map(|c| chapter_key(&c.url, komga)).collect();
+    let missing = wanted.iter().any(|c| {
+        c.started()
+            && c.url
+                .as_deref()
+                .is_none_or(|u| !urls.contains(chapter_key(u, komga)))
+    });
     if !known.is_empty() && !missing {
         return Ok(known);
     }
@@ -264,17 +284,22 @@ fn carry(
         Ok(theirs) => theirs,
         Err(e) => return problem(format!("progress not moved: {}", why(e))),
     };
-    let ours = match chapters(suwayomi, found.id, &theirs) {
+    let komga = manga.source_id.as_str() == Some(MANATAN_KOMGA);
+    let ours = match chapters(suwayomi, found.id, &theirs, komga) {
         Ok(ours) => ours,
         Err(e) => return problem(format!("progress not moved: {}", why(e))),
     };
-    let ours: HashMap<&str, &Ours> = ours.iter().map(|c| (c.url.as_str(), c)).collect();
+    let ours: HashMap<&str, &Ours> = ours
+        .iter()
+        .map(|c| (chapter_key(&c.url, komga), c))
+        .collect();
 
     let mut mark = Vec::new();
     let mut places = Vec::new();
     let mut lost = Vec::new();
     for chapter in theirs.iter().filter(|c| c.started()) {
-        match chapter.url.as_deref().and_then(|url| ours.get(url)) {
+        let url = chapter.url.as_deref().map(|u| chapter_key(u, komga));
+        match url.and_then(|url| ours.get(url)) {
             // Read in Suwayomi is as far as it goes.
             Some(ours) if ours.is_read => {}
             Some(ours) if chapter.read => mark.push(ours.id),
@@ -358,12 +383,14 @@ pub(crate) fn migrate(manatan_url: &str, suwayomi_url: &str, apply: bool) -> Res
 
     let manga = followed(&manatan)?;
     let installed = suwayomi.sources().map_err(|e| anyhow!("{}", why(e)))?;
-    let installed: BTreeSet<&str> = installed
-        .as_array()
-        .into_iter()
-        .flatten()
+    let listed = installed.as_array().map(Vec::as_slice).unwrap_or_default();
+    // The extension can be set up more than once, for several Komga servers.
+    let komgas: Vec<&str> = listed
+        .iter()
+        .filter(|s| s["name"].as_str().is_some_and(|n| n.starts_with("Komga")))
         .filter_map(|s| s["id"].as_str())
         .collect();
+    let installed: BTreeSet<&str> = listed.iter().filter_map(|s| s["id"].as_str()).collect();
     // Only for naming a missing source.
     let names: HashMap<String, String> = manatan
         .sources()
@@ -396,14 +423,35 @@ pub(crate) fn migrate(manatan_url: &str, suwayomi_url: &str, apply: bool) -> Res
             )));
             continue;
         }
-        if !installed.contains(source.as_str()) {
+        let candidates = if source == MANATAN_KOMGA {
+            komgas.clone()
+        } else {
+            installed
+                .get(source.as_str())
+                .copied()
+                .into_iter()
+                .collect()
+        };
+        if candidates.is_empty() {
             let name = names.get(&source).cloned().unwrap_or(source);
             report.problems.push(missing(format!(
                 "its source is not installed in Suwayomi: {name}"
             )));
             continue;
         }
-        match find(&suwayomi, &source, url, &manga.title) {
+        // A Komga that was never set up answers with an error, so the next is still asked.
+        let mut found = Ok(None);
+        for source in candidates {
+            match find(&suwayomi, source, url, &manga.title) {
+                Ok(None) => {}
+                Err(e) => found = Err(e),
+                some => {
+                    found = some;
+                    break;
+                }
+            }
+        }
+        match found {
             Ok(Some(found)) => {
                 report.found += 1;
                 carry(&manatan, &suwayomi, manga, &found, apply, &mut report);
