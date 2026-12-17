@@ -5,6 +5,7 @@
 //! named by a key (`l:<folder>`, `s:<Suwayomi id>` or `m:<Manatan id>`), a chapter by a string (file name, or Suwayomi's source order) and a page
 //! by its number, so the browser never hands the server a path or an address.
 
+mod extensions;
 mod local;
 mod manatan;
 mod suwayomi;
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::web::Shared;
+use extensions::Extension as Listed;
 use manatan::Manatan;
 use suwayomi::Suwayomi;
 
@@ -331,6 +333,10 @@ async fn sources(Extension(source): Source, Extension(manatan): Bridge) -> Resul
                         serde_json::from_value(listed).map_err(Error::internal)?;
                     found.extend(listed.into_iter().map(|s| SourceInfo {
                         id: format!("s:{}", s.id),
+                        lang: match s.lang.as_str() {
+                            "localsourcelang" => "local".into(),
+                            _ => s.lang,
+                        },
                         ..s
                     }));
                 }
@@ -351,8 +357,9 @@ async fn sources(Extension(source): Source, Extension(manatan): Bridge) -> Resul
             }
         }
         found.sort_by_cached_key(|s| (s.lang != "ja", s.name.to_lowercase()));
+        let extensions = source.is_some() || manatan.is_some();
         Ok(
-            Json(json!({ "sources": found, "extensions": manatan.is_some(), "error": error }))
+            Json(json!({ "sources": found, "extensions": extensions, "error": error }))
                 .into_response(),
         )
     })
@@ -387,21 +394,75 @@ async fn search(
     .await
 }
 
-fn extending(manatan: &Option<Manatan>) -> Result<&Manatan> {
-    manatan.as_ref().ok_or_else(|| {
-        Error(
-            StatusCode::NOT_FOUND,
-            "set HONDANA_MANATAN to manage extensions".into(),
-        )
-    })
+/// The one server whose extensions are managed. Suwayomi wins when both are set, so that an
+/// id always means one thing; Manatan's are then managed in Manatan.
+enum Extending<'a> {
+    Suwayomi(&'a Suwayomi),
+    Manatan(&'a Manatan),
 }
 
-/// The repositories added in Manatan, and the extensions they and Manatan offer.
-async fn extensions(Extension(manatan): Bridge) -> Result<Response> {
+impl<'a> Extending<'a> {
+    fn pick(source: &'a Option<Suwayomi>, manatan: &'a Option<Manatan>) -> Result<Self> {
+        match (source, manatan) {
+            (Some(source), _) => Ok(Self::Suwayomi(source)),
+            (None, Some(manatan)) => Ok(Self::Manatan(manatan)),
+            (None, None) => Err(Error(
+                StatusCode::NOT_FOUND,
+                "set HONDANA_SUWAYOMI or HONDANA_MANATAN to manage extensions".into(),
+            )),
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Suwayomi(_) => "Suwayomi",
+            Self::Manatan(_) => "Manatan",
+        }
+    }
+
+    fn list(&self, refresh: bool) -> Result<Vec<Listed>> {
+        match self {
+            Self::Suwayomi(s) => s.extensions(refresh),
+            Self::Manatan(m) => m.extensions(refresh),
+        }
+    }
+
+    fn change(&self, action: &'static str, id: &str) -> Result<()> {
+        match self {
+            Self::Suwayomi(s) => s.change_extension(action, id),
+            Self::Manatan(m) => m.change_extension(action, id),
+        }
+    }
+
+    fn icon(&self, icon: &str) -> Result<Vec<u8>> {
+        match self {
+            Self::Suwayomi(s) => s.icon(icon),
+            Self::Manatan(m) => m.icon(icon),
+        }
+    }
+
+    fn repositories(&self) -> Result<Vec<String>> {
+        match self {
+            Self::Suwayomi(s) => s.repositories(),
+            Self::Manatan(m) => m.repositories(),
+        }
+    }
+
+    fn set_repository(&self, url: &str, add: bool) -> Result<Vec<String>> {
+        match self {
+            Self::Suwayomi(s) => s.set_repository(url, add),
+            Self::Manatan(m) => m.set_repository(url, add),
+        }
+    }
+}
+
+/// The added repositories, the extensions on offer and the name of the server they are in.
+async fn extensions(Extension(source): Source, Extension(manatan): Bridge) -> Result<Response> {
     blocking(move || {
-        let manatan = extending(&manatan)?;
+        let target = Extending::pick(&source, &manatan)?;
         Ok(Json(json!({
-            "repos": manatan.repositories()?, "extensions": manatan.extensions(false)?
+            "server": target.name(),
+            "repos": target.repositories()?, "extensions": target.list(false)?
         }))
         .into_response())
     })
@@ -425,16 +486,17 @@ enum Change {
 }
 
 async fn change_extension(
+    Extension(source): Source,
     Extension(manatan): Bridge,
     Json(change): Json<Change>,
 ) -> Result<Response> {
     blocking(move || {
-        let manatan = extending(&manatan)?;
+        let target = Extending::pick(&source, &manatan)?;
         match change {
-            Change::Refresh => drop(manatan.extensions(true)?),
-            Change::Install { id } => manatan.change_extension("install", &id)?,
-            Change::Update { id } => manatan.change_extension("update", &id)?,
-            Change::Uninstall { id } => manatan.change_extension("uninstall", &id)?,
+            Change::Refresh => drop(target.list(true)?),
+            Change::Install { id } => target.change("install", &id)?,
+            Change::Update { id } => target.change("update", &id)?,
+            Change::Uninstall { id } => target.change("uninstall", &id)?,
         }
         Ok(StatusCode::NO_CONTENT.into_response())
     })
@@ -447,9 +509,14 @@ struct Repository {
     add: bool,
 }
 
-async fn repos(Extension(manatan): Bridge, Json(repo): Json<Repository>) -> Result<Response> {
+async fn repos(
+    Extension(source): Source,
+    Extension(manatan): Bridge,
+    Json(repo): Json<Repository>,
+) -> Result<Response> {
     blocking(move || {
-        let repos = extending(&manatan)?.set_repository(&repo.url, repo.add)?;
+        let target = Extending::pick(&source, &manatan)?;
+        let repos = target.set_repository(&repo.url, repo.add)?;
         Ok(Json(json!({ "repos": repos })).into_response())
     })
     .await
@@ -457,11 +524,20 @@ async fn repos(Extension(manatan): Bridge, Json(repo): Json<Repository>) -> Resu
 
 #[derive(Deserialize)]
 struct Icon {
+    /// Manatan's file name or Suwayomi's package name, as the list gave it.
     apk: String,
 }
 
-async fn icon(Extension(manatan): Bridge, Query(icon): Query<Icon>) -> Result<Response> {
-    blocking(move || picture(extending(&manatan)?.icon(&icon.apk)?).map(image_response)).await
+async fn icon(
+    Extension(source): Source,
+    Extension(manatan): Bridge,
+    Query(icon): Query<Icon>,
+) -> Result<Response> {
+    blocking(move || {
+        let bytes = Extending::pick(&source, &manatan)?.icon(&icon.apk)?;
+        picture(bytes).map(image_response)
+    })
+    .await
 }
 
 /// The cover of an online manga is kept here once it has been fetched: sources hand out cover

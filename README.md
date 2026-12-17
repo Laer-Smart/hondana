@@ -178,16 +178,18 @@ manga/A Single Volume.cbz
 ```
 
 **Online sources** come from [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
-(MPL-2.0), which you install and run yourself. Add sources in its own interface, then point
-`HONDANA_SUWAYOMI` at it. If it has basic authentication turned on, write
+(MPL-2.0), which you install and run yourself. Point `HONDANA_SUWAYOMI` at it, and **Add manga**
+searches its sources, Japanese first. If it has basic authentication turned on, write
 `http://user:password@host:port`; its other login modes are not supported. The library, read
 marks and reading positions of these manga are kept in Suwayomi.
 
+Under **Extensions** you can add a repository link, and install, update and remove extensions.
+hondana ships with no repository and suggests none. Extensions run code on the server, so only
+add repositories you trust. This needs a Suwayomi new enough to have extension stores (2.4 is).
+
 While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
-you follow there and add new ones: **Add manga** searches its installed sources, Japanese first.
-Chapters and progress stay in Manatan. Under **Extensions** you can add a repository link, and
-install, update and remove extensions. hondana ships with no repository and suggests none.
-Extensions run code on your Manatan, so only add repositories you trust.
+you follow there and add new ones. Chapters and progress stay in Manatan. With both servers set,
+**Extensions** manages Suwayomi's; without `HONDANA_SUWAYOMI`, it manages Manatan's.
 
 The cover of an online manga is saved in `covers/` in the data folder the first time it loads, so
 it stays when the source's link to it expires. Refreshing a manga fetches its cover again.
@@ -197,7 +199,7 @@ Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/sea
 `POST /api/library/manga` (`{"key", "refresh": true}` to fetch new chapters),
 `GET /api/library/extensions`, `POST /api/library/extensions`
 (`{"action": "install" | "update" | "uninstall", "id"}` or `{"action": "refresh"}`) and
-`POST /api/library/repos` (`{"url", "add"}`).
+`POST /api/library/repos` (`{"url", "add"}`). Refresh after adding or removing a repository.
 
 The same Manatan recognises the text on a page (see "Text on the page" above).
 

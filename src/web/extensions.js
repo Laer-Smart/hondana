@@ -1,5 +1,5 @@
-// Manatan's extension repositories and extensions (#extensions). Loaded before library.js,
-// whose helpers it uses when called. Names and links come from strangers: text only.
+// Extension repositories and extensions (#extensions), of Suwayomi or Manatan. Loaded before
+// library.js, whose helpers it uses when called. Names and links come from strangers: text only.
 const SHOWN = 100; // extensions drawn at a time
 
 async function extensions(current) {
@@ -77,7 +77,7 @@ async function extensions(current) {
       act('Check for updates', '/extensions', { action: 'refresh' })),
     failure, said,
     el('h2', { textContent: 'Repositories' }),
-    note('Extensions come from repositories that you add. They run code on your Manatan, so only add ones you trust.'),
+    note('Extensions come from repositories that you add. They run code on your ' + found.server + ', so only add ones you trust.'),
     repos, form,
     el('h2', { textContent: 'Extensions' }),
     el('div', { className: 'tools' }, filter, language),

@@ -2,6 +2,8 @@
 //! two picture routes under `/api/v1`. Addresses are built here from numbers; none that
 //! Suwayomi or a browser hands over is followed.
 
+mod extensions;
+
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -35,6 +37,22 @@ fn unreachable(e: ureq::Error) -> Error {
         ureq::Error::StatusCode(code) => failed(format!("answered {code}")),
         _ => failed("did not answer"),
     }
+}
+
+/// Suwayomi's error message without the Java around it.
+fn readable(message: &str) -> String {
+    let line = message.lines().next().unwrap_or_default();
+    if line.contains("FieldUndefined") {
+        return "this version is too old; update Suwayomi".into();
+    }
+    let line = match line.split_once(") : ") {
+        Some((what, rest)) if what.starts_with("Exception while fetching data") => rest,
+        _ => line,
+    };
+    if line.is_empty() || line == "null" {
+        return "nothing came back".into();
+    }
+    line.chars().take(300).collect()
 }
 
 #[derive(Deserialize)]
@@ -124,7 +142,7 @@ impl Suwayomi {
             let message = answer["errors"][0]["message"]
                 .as_str()
                 .unwrap_or("nothing came back");
-            return Err(failed(message.chars().take(300).collect::<String>()));
+            return Err(failed(readable(message)));
         }
         serde_json::from_value(data).map_err(|e| failed(format!("unexpected answer ({e})")))
     }
@@ -173,7 +191,7 @@ impl Suwayomi {
     pub(super) fn sources(&self) -> Result<Value> {
         let mut sources: Value = self.ask(
             "sources",
-            "{sources{nodes{id name:displayName lang}}}",
+            "{sources{nodes{id name:displayName lang nsfw:isNsfw}}}",
             json!({}),
         )?;
         Ok(sources["nodes"].take())
@@ -312,6 +330,16 @@ impl Suwayomi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_in_words() {
+        assert_eq!(
+            readable("Exception while fetching data (/addExtensionStore) : No route\r\n\tat a.b"),
+            "No route"
+        );
+        assert_eq!(readable("plain : words"), "plain : words");
+        assert_eq!(readable("null"), "nothing came back");
+    }
 
     #[test]
     fn addresses() {

@@ -2,48 +2,14 @@
 //! calls Manatan's own web app makes. hondana fetches nothing a repository or extension names:
 //! addresses are built here from checked ids.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::{Entry, Error, Result};
+use super::super::extensions::{Extension, id, ordered, repository, short};
+use super::super::{Entry, Result};
 use super::{MAX_PAGE, Manatan, failed, unreachable};
 
 const REPOS: &str = "extensionRepos";
-
-/// Ids that are safe to put in a path.
-fn id(text: &str) -> Result<&str> {
-    let fine = (1..=200).contains(&text.len())
-        && !text.starts_with('.')
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    if fine {
-        Ok(text)
-    } else {
-        Err(Error::not_found())
-    }
-}
-
-fn short(text: &str) -> String {
-    text.chars().take(200).collect()
-}
-
-/// A repository address as typed. Only Manatan fetches it.
-fn repository(url: &str) -> Result<&str> {
-    let url = url.trim();
-    let web = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .is_some_and(|rest| !rest.is_empty());
-    if web && url.len() <= 500 && !url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        Ok(url)
-    } else {
-        Err(Error(
-            axum::http::StatusCode::BAD_REQUEST,
-            "a repository link starts with http:// or https://".into(),
-        ))
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,24 +34,8 @@ struct Listed {
     repo_name: Option<String>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Extension {
-    id: String,
-    name: String,
-    lang: String,
-    version: String,
-    installed: bool,
-    update: bool,
-    obsolete: bool,
-    nsfw: bool,
-    repo: String,
-    /// What to ask `/api/library/extensions/icon` for.
-    icon: Option<String>,
-}
-
-/// Updates first, then what is installed, then Japanese, then by name.
 fn extensions(listed: Vec<Listed>) -> Vec<Extension> {
-    let mut found: Vec<Extension> = listed
+    let found: Vec<Extension> = listed
         .into_iter()
         .filter(|e| id(&e.pkg_name).is_ok())
         .map(|e| Extension {
@@ -101,15 +51,7 @@ fn extensions(listed: Vec<Listed>) -> Vec<Extension> {
             id: e.pkg_name,
         })
         .collect();
-    found.sort_by_cached_key(|e| {
-        (
-            !e.update,
-            !e.installed,
-            e.lang != "ja",
-            e.name.to_lowercase(),
-        )
-    });
-    found
+    ordered(found)
 }
 
 #[derive(Deserialize)]
@@ -254,22 +196,6 @@ impl Manatan {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ids_stay_in_their_path() {
-        assert!(id("a.b_c-1").is_ok());
-        for bad in ["", "..", ".a", "a/b", "a?b", "a%2f", "a b", "a#"] {
-            assert!(id(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn repository_links() {
-        assert!(repository(" https://repo.example/index.json ").is_ok());
-        for bad in ["", "https://", "file:///x", "javascript:x", "https://a b"] {
-            assert!(repository(bad).is_err(), "{bad}");
-        }
-    }
 
     #[test]
     fn extensions_in_order() {

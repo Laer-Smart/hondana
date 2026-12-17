@@ -122,7 +122,7 @@ async function sources(current) {
   parts.push(el('ul', { className: 'list' }, ...found.sources.map(s => el('li', {}, el('a', { href: address('source', { s: s.id }) },
     el('b', { textContent: s.name }), el('span', {}, el('span', { className: 'tag', textContent: s.lang }),
       s.nsfw ? el('span', { className: 'tag', textContent: '18+' }) : ''))))));
-  if (!found.sources.length) parts.push(empty('No sources', found.extensions ? 'Install an extension first.' : 'Sources are installed in Suwayomi itself.'));
+  if (!found.sources.length) parts.push(empty('No sources', 'Install an extension first.'));
   main.replaceChildren(...parts);
 }
 
