@@ -12,6 +12,7 @@ mod tests;
 mod wire;
 
 use std::io::Cursor;
+use std::ops::Range;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -26,6 +27,8 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const MAX_ANSWER: u64 = 8 * 1024 * 1024;
 /// Tall strips are read a piece at a time, so their text stays large enough to read.
 const CHUNK: u32 = 3000;
+/// How much each piece shares with the next, so that a bubble on the cut is whole in one of them.
+const OVERLAP: u32 = 500;
 const MAX_CHUNKS: u32 = 10;
 const MAX_SIDE: u32 = 1500;
 
@@ -52,8 +55,7 @@ pub fn recognise(picture: &[u8]) -> Result<Value> {
     let (width, height) = (page.width(), page.height());
 
     let mut bubbles = Vec::new();
-    for top in (0..height).step_by(CHUNK as usize) {
-        let tall = CHUNK.min(height - top);
+    for (top, tall, own) in pieces(height) {
         let mut piece = page.crop_imm(0, top, width, tall);
         if width > MAX_SIDE || tall > MAX_SIDE {
             piece = piece.resize(MAX_SIDE, MAX_SIDE, FilterType::Lanczos3);
@@ -63,6 +65,10 @@ pub fn recognise(picture: &[u8]) -> Result<Value> {
         let answer = send(&wire::request(&png, piece.width(), piece.height())?)?;
         let lines = wire::lines(&answer, f64::from(width), f64::from(tall))?;
         for bubble in merge::bubbles(lines, f64::from(width) * f64::from(tall)) {
+            let middle = f64::from(top) + bubble.rect.y + bubble.rect.h / 2.0;
+            if !own.contains(&middle) {
+                continue;
+            }
             bubbles.push(shape(
                 &bubble,
                 f64::from(top),
@@ -72,6 +78,28 @@ pub fn recognise(picture: &[u8]) -> Result<Value> {
         }
     }
     Ok(Value::Array(bubbles))
+}
+
+/// The pieces of a picture `height` pixels tall: where each starts, how tall it is, and which
+/// bubbles are its own, by the height of their middle. The others are its neighbour's.
+fn pieces(height: u32) -> Vec<(u32, u32, Range<f64>)> {
+    let mut found = Vec::new();
+    let mut top = 0;
+    loop {
+        let tall = CHUNK.min(height - top);
+        let last = top + tall >= height;
+        let from = if top == 0 { 0 } else { top + OVERLAP / 2 };
+        let to = if last {
+            f64::INFINITY
+        } else {
+            f64::from(top + CHUNK - OVERLAP / 2)
+        };
+        found.push((top, tall, f64::from(from)..to));
+        if last {
+            return found;
+        }
+        top += CHUNK - OVERLAP;
+    }
 }
 
 fn send(request: &[u8]) -> Result<Vec<u8>> {

@@ -1,5 +1,5 @@
 use super::wire::{Line, Rect, bytes, lines, request};
-use super::{merge, shape};
+use super::{CHUNK, OVERLAP, merge, pieces, shape};
 
 fn geometry(cx: f32, cy: f32, w: f32, h: f32, turn: f32) -> Vec<u8> {
     let mut out = Vec::new();
@@ -86,4 +86,26 @@ fn lens_is_off_unless_asked_for() {
     assert!(super::turns_on("ON"));
     assert!(!super::turns_on(""));
     assert!(!super::turns_on("off"));
+}
+
+#[test]
+fn a_tall_page_is_cut_so_that_no_bubble_is_lost_or_read_twice() {
+    for height in [1, 1420, CHUNK, CHUNK + 1, 5200, 30_000] {
+        let found = pieces(height);
+        for middle in (0..height).step_by(10) {
+            // A bubble shorter than the overlap.
+            let half = (OVERLAP / 2 - 1).min(middle).min(height - middle);
+            let owners: Vec<_> = found
+                .iter()
+                .filter(|p| p.2.contains(&f64::from(middle)))
+                .collect();
+            assert_eq!(owners.len(), 1, "{height} {middle}");
+            let (top, tall, _) = owners[0];
+            assert!(
+                middle - half >= *top && middle + half <= top + tall,
+                "{height} {middle}"
+            );
+        }
+    }
+    assert_eq!(pieces(CHUNK).len(), 1);
 }
