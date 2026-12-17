@@ -113,7 +113,7 @@ impl Manatan {
             .map_err(unreachable)
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+    pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         serde_json::from_slice(&self.bytes(path, MAX_ANSWER)?)
             .map_err(|e| failed(format!("unexpected answer ({e})")))
     }

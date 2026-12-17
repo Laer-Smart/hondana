@@ -8,6 +8,7 @@
 mod extensions;
 mod local;
 mod manatan;
+mod migrate;
 mod suwayomi;
 
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ use serde_json::json;
 use crate::web::Shared;
 use extensions::Extension as Listed;
 use manatan::Manatan;
+pub(crate) use migrate::{count, migrate};
 use suwayomi::Suwayomi;
 
 type Source = Extension<Arc<Option<Suwayomi>>>;

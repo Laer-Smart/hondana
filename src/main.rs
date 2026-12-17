@@ -21,6 +21,9 @@ use anyhow::{Context, Result, bail};
 const USAGE: &str = "usage:
   hondana serve                          start the web app
   hondana import manatan <url>           copy cards, media, schedule and known words from a running Manatan
+  hondana import library <manatan-url> <suwayomi-url> [--apply]
+                                         move followed manga, read marks and places from Manatan
+                                         to Suwayomi; without --apply only says what it would do
   hondana import dictionary [--first] <zip>...
                                          add or update Yomitan dictionaries
   hondana mcp                            let an AI agent use hondana (MCP over stdio)
@@ -37,6 +40,36 @@ environment:
 
 fn data_dir() -> PathBuf {
     std::env::var_os("HONDANA_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from)
+}
+
+fn move_library(from: &str, to: &str, apply: bool) -> Result<()> {
+    let report = library::migrate(from, to, apply)?;
+    for (title, did) in &report.changes {
+        println!("{title}: {did}");
+    }
+    if !report.problems.is_empty() {
+        println!("\nCould not be moved:");
+        for (title, why) in &report.problems {
+            println!("  {title}: {why}");
+        }
+    }
+    let [added, marked, placed] = if apply {
+        ["added", "marked read", "places kept in"]
+    } else {
+        ["would add", "would mark read", "would keep places in"]
+    };
+    println!(
+        "\n{} of {} followed manga found in Suwayomi; {added} {}; {marked} {}; {placed} {}",
+        report.found,
+        report.followed,
+        report.added,
+        library::count(report.marked, "chapter"),
+        library::count(report.placed, "chapter"),
+    );
+    if !apply {
+        println!("Nothing was changed. Add --apply to do it.");
+    }
+    Ok(())
 }
 
 #[tokio::main]
@@ -69,6 +102,9 @@ async fn main() -> Result<()> {
                 Err(e) => println!("word statuses were not imported: {e:#}"),
             }
             Ok(())
+        }
+        ["import", "library", from, to, rest @ ..] if matches!(rest, [] | ["--apply"]) => {
+            move_library(from, to, !rest.is_empty())
         }
         ["import", "dictionary", rest @ ..] if !rest.is_empty() => {
             let first = rest[0] == "--first";

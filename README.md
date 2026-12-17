@@ -187,6 +187,29 @@ Under **Extensions** you can add a repository link, and install, update and remo
 hondana ships with no repository and suggests none. Extensions run code on the server, so only
 add repositories you trust. This needs a Suwayomi new enough to have extension stores (2.4 is).
 
+### Moving from Manatan to Suwayomi
+
+```sh
+hondana import library http://127.0.0.1:4567 http://127.0.0.1:4568           # what would happen
+hondana import library http://127.0.0.1:4567 http://127.0.0.1:4568 --apply   # do it
+```
+
+The first address is Manatan, the second Suwayomi. First install in Suwayomi the extensions
+your manga come from. Each followed manga is then added to Suwayomi's library, with its
+chapters marked read and your place kept in the ones you are partway through. Manga and chapters
+are matched by their source and their address there, not by title.
+
+- Manatan is only read.
+- Nothing in Suwayomi goes backwards, so it is safe to run again, for example after
+  installing a missing extension.
+- What could not be moved is listed by title with the reason: an extension that is not
+  installed, a source Suwayomi cannot have, a manga or chapter the source no longer lists.
+- Without `--apply` your library and progress do not change. Suwayomi does ask the sources
+  and remembers what they answer.
+- Categories, bookmarks, history dates and tracker links are not moved. Anime and novels are
+  not moved either.
+- For manga in Suwayomi's Local source, copy the folders into it first.
+
 While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
 you follow there and add new ones. Chapters and progress stay in Manatan. With both servers set,
 **Extensions** manages Suwayomi's; without `HONDANA_SUWAYOMI`, it manages Manatan's.

@@ -124,7 +124,12 @@ impl Suwayomi {
     }
 
     /// Runs a query and returns what its one top field answered.
-    fn ask<T: DeserializeOwned>(&self, field: &str, query: &str, variables: Value) -> Result<T> {
+    pub(super) fn ask<T: DeserializeOwned>(
+        &self,
+        field: &str,
+        query: &str,
+        variables: Value,
+    ) -> Result<T> {
         let mut request = self.agent.post(format!("{}/api/graphql", self.base));
         if let Some(auth) = &self.auth {
             request = request.header("Authorization", auth);
