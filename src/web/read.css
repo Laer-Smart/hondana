@@ -15,7 +15,8 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 #stage.tall-page { touch-action: pan-y pinch-zoom; }
 #stage.zoomed { touch-action: auto; }
 /* A tall page is fitted to the width and scrolls. */
-#stage.tall-page #slide { display: block; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#stage.tall-page #slide { touch-action: pan-y pinch-zoom; display: block; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#stage.zoomed #slide { touch-action: auto; }
 #stage.tall-page .page { margin: 0 auto; }
 #slide { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .page { position: relative; flex: none; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 8px 30px rgba(15, 15, 15, .08); transition: translate .32s var(--ease); }

@@ -253,11 +253,15 @@ function fit() {
   // A strip (a webtoon page, far taller than wide) is fitted to the width and scrolled, so the
   // print stays readable. Every other page is fitted whole, as before.
   const strip = h > w * STRIP;
+  // Where the reader is in the strip, as a share of the picture, so a change of size keeps their place.
+  const place = strip && shown.height ? slide.scrollTop / shown.height : null;
   stage.classList.toggle('tall-page', strip);
   const across = Math.min(stage.clientWidth - margin * 2, strip && wide() ? 760 : Infinity);
   const scale = strip ? across / w : Math.min(across / w, (stage.clientHeight - margin * 2) / h);
   shown.node.style.width = w * scale + 'px';
   shown.node.style.height = h * scale + 'px';
+  if (place !== null && Math.abs(shown.height - h * scale) > .5) slide.scrollTop = place * h * scale;
+  shown.height = h * scale;
 }
 
 // On a phone the card covers the bottom of the page: slide the page up so the word stays in view.
@@ -270,6 +274,8 @@ function lift() {
     const b = data.bubbles[selected.bubble];
     const box = selected.token === null ? b.box : b.tokens[selected.token].boxes[0] || b.box;
     const r = shown.image.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    // Room below the end of the strip, so that the last words can rise above the card.
+    slide.style.paddingBottom = sheet.offsetHeight + 'px';
     const low = r.top + (box[1] + box[3]) * r.height - s.top;
     const free = stage.clientHeight - sheet.offsetHeight - 20;
     if (low > free) slide.scrollBy({ top: low - free });
@@ -283,6 +289,7 @@ function lift() {
     const free = stage.clientHeight - sheet.offsetHeight - 20;
     up = Math.min(0, Math.max(free - bottom, 12 - (top + box[1] * height)));
   }
+  if (!(selected && inStrip() && !wide())) slide.style.paddingBottom = '';
   shown.node.style.translate = '0 ' + up + 'px';
 }
 
@@ -305,6 +312,7 @@ function turnTo(to, direction = 0) {
   const loading = setTimeout(() => {
     if (mine !== visit) return;
     shown = null;
+    stage.classList.remove('tall-page');
     slide.style.transform = '';
     slide.replaceChildren(el('div', { className: 'message' }, el('p', { textContent: 'Loading the page…' })));
   }, 350);
@@ -331,6 +339,7 @@ function turnTo(to, direction = 0) {
     clearTimeout(loading);
     if (mine !== visit) return;
     shown = null;
+    stage.classList.remove('tall-page');
     slide.style.transform = '';
     slide.replaceChildren(el('div', { className: 'message' },
       el('p', { textContent: 'This page did not load.' }),
@@ -1050,8 +1059,9 @@ function tap(e) {
   if (!sheet.hidden) return closeSheet();
   if (!$('top').hidden) return showBars(false);
   const across = e.clientX / window.innerWidth;
-  if (settings.zones && !zoomed() && across < .33) forward();
-  else if (settings.zones && !zoomed() && across > .67) backward();
+  // On a strip the sides scroll it, as Space does, and turn the page only at its ends.
+  if (settings.zones && !zoomed() && across < .33) roll(slide.clientHeight * .85) || forward();
+  else if (settings.zones && !zoomed() && across > .67) roll(-slide.clientHeight * .85) || backward();
   else showBars(true);
 }
 
@@ -1277,6 +1287,7 @@ async function openChapter(to, start = null) {
   showBars(false);
   notes.hidden = true;
   shown = null;
+  stage.classList.remove('tall-page');
   const message = (text, ...more) => slide.replaceChildren(el('div', { className: 'message' },
     el('p', { textContent: text }), ...more, el('p', {}, el('a', { href: backHref, textContent: 'Back to the manga' }))));
   slide.style.transform = '';
