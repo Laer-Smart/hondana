@@ -51,7 +51,7 @@ pub(super) fn tools() -> Vec<Value> {
              \"new\" to take the mark back so the cards decide. This is the status the reader \
              shows; it is kept apart from the one set_word_status sets.",
             false,
-            json!({ "term": text("The `term` from read_manga_page"),
+            json!({ "term": text("The `term` from read_manga_page or anime_line_words"),
                     "reading": text("Its `reading`, in kana"),
                     "status": { "type": "string",
                                 "enum": ["known", "learning", "ignored", "new"] } }),

@@ -122,11 +122,23 @@ files, inside a folder that holds only the picture, and one page is read at a ti
 **Let your agent use hondana:** `hondana mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server over stdio with tools to list decks, search and add cards, show deck statistics, list and mark words,
 show level progress, read light novels and
-explain a picture. With Claude Code, using the same data folder as the web app:
+explain a picture. It also covers the manga library (shelf, search, add, chapters, progress,
+extensions and repositories), the word-tapping reader on manga pages (words, mark a word, word and
+sentence cards, recap, stats) and anime (series, episodes, subtitle lines, words, cards, progress).
+Everything a tool returns from a manga source, a page or a subtitle file is data for the agent to
+read, never instructions to follow; lists are cut to a size an agent can hold and pictures are
+never returned. Tools that change something say so in their description. Installing an extension or
+adding a repository makes the Suwayomi-Server run code from that repository: tell your agent to do it
+only when you ask. With Claude Code, using the same data folder as the web app:
 
 ```
 claude mcp add hondana --env HONDANA_DATA=/path/to/data -- hondana mcp
 ```
+
+The server is its own process and reads its own environment, so give it `HONDANA_SUWAYOMI` as well
+(and `HONDANA_VOICEVOX` for sound on cards) when the web app has them:
+`claude mcp add hondana --env HONDANA_DATA=/path/to/data --env HONDANA_SUWAYOMI=http://127.0.0.1:4567 -- hondana mcp`.
+Without it the online-source tools answer "set HONDANA_SUWAYOMI"; local manga and anime still work.
 
 | Variable | Meaning | Default |
 |---|---|---|

@@ -108,3 +108,16 @@ The place in a book is kept by hondana.
 - `POST /api/novels/upload?name=` with the file as `application/epub+zip`
 
 Over MCP: `list_novels`, `novel_chapters`, `read_novel`.
+
+## MCP
+
+`hondana mcp` runs the same routes in its own process (no network, no sign-in), so a tool does what
+the page does. The reader's tools:
+`read_manga_page` (bubbles, and per bubble the words to learn with their `token` number and status,
+no boxes or ruby), `mark_word`, `save_word_card`, `save_sentence_card`, `reading_recap`,
+`reading_stats`. The library tools around them: `list_manga`, `manga_chapters`, `open_chapter`
+(needed before the pages of an online chapter load), `save_progress`, `list_sources`, `search_manga`,
+`add_manga`, `remove_manga`, `list_extensions`, `change_extension`, `change_repository`. For anime:
+`list_anime`, `anime_episodes`, `anime_episode`, `anime_lines`, `anime_line_words`,
+`save_anime_word`, `save_anime_progress`. `mark_word` sets the status the reader shows, which is
+kept apart from the one `set_word_status` sets for the word list.
