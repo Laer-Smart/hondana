@@ -52,7 +52,7 @@ or `scripts/check.sh` whose message names the fix, else a test, and only then a 
 ## Commands
 - `scripts/check.sh` runs everything that must pass before a push.
 - `cargo test <name>` runs one test. On an 8 GB machine, add `-j 2`.
-- `cargo run` serves the app on http://127.0.0.1:4600; `HONDANA_DATA` picks the data folder.
+- `cargo run -- serve` serves the app on http://127.0.0.1:4600; `HONDANA_DATA` picks the data folder.
 
 ## Layout
 - `src/store.rs` SQLite storage, review queue, FSRS scheduling

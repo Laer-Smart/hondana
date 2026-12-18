@@ -34,7 +34,10 @@ environment:
   HONDANA_LISTEN    address to serve on (default 127.0.0.1:4600)
   HONDANA_PASSWORD  required to listen on anything but this machine
   HONDANA_AGENT     agent CLI that explains pages (default claude)
+  HONDANA_AGENT_MODEL    model the agent uses (default: the agent's own)
+  HONDANA_AGENT_TIMEOUT  seconds before an agent run is stopped (default 600)
   HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)
+  HONDANA_VOICEVOX_SPEAKER  voice number (default 2)
   HONDANA_SUWAYOMI  address of a Suwayomi-Server, for manga from online sources
   HONDANA_LENS      on: send page pictures to Google Lens to recognise their text";
 

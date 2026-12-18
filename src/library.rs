@@ -459,8 +459,12 @@ fn kept(
     renew: bool,
     fetch: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<(&'static str, Vec<u8>)> {
-    if !renew && let Ok(found) = std::fs::read(path) {
-        return picture(found);
+    // A saved file that is not a picture (cut short, or replaced) is fetched again.
+    if !renew
+        && let Ok(found) = std::fs::read(path)
+        && let Ok(saved) = picture(found)
+    {
+        return Ok(saved);
     }
     let fetched = picture(fetch()?)?;
     if let Err(e) = keep(path, &fetched.1) {
@@ -517,8 +521,9 @@ async fn manga(
             Key::Gone => return Err(Error::not_found()),
         };
         if show.refresh && saved_cover(&app.data, &key).is_some() {
-            // A cover that cannot be renewed is no reason to hold back the chapters.
-            drop(cover_of(&app.data, source.as_ref().as_ref(), &key, true));
+            // The chapters do not wait for the cover, which may be slow or never come.
+            let (data, source) = (app.data.clone(), source.clone());
+            std::thread::spawn(move || drop(cover_of(&data, source.as_ref().as_ref(), &key, true)));
         }
         Ok(Json(manga).into_response())
     })
@@ -755,6 +760,15 @@ mod tests {
         assert_eq!(kept(&path, false, gone).ok().unwrap().1, first);
         assert!(kept(&path, true, || Ok(second.clone())).is_ok());
         assert_eq!(kept(&path, false, gone).ok().unwrap().1, second);
+
+        // A damaged copy is replaced by a fetched one, and kept when there is nothing else.
+        std::fs::write(&path, b"\x89PN").unwrap();
+        assert!(kept(&path, false, gone).is_err());
+        assert_eq!(
+            kept(&path, false, || Ok(first.clone())).ok().unwrap().1,
+            first
+        );
+        assert_eq!(kept(&path, false, gone).ok().unwrap().1, first);
         std::fs::remove_dir_all(data).unwrap();
     }
 

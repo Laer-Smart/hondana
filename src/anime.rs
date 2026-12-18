@@ -5,11 +5,12 @@
 //! Nothing is converted: a file the browser cannot play is listed with the reason.
 //!
 //! API, for the page and for agents:
-//! - `GET /api/anime` → `{series: [{key, title}], error}`
+//! - `GET /api/anime` → `{series: [{key, title}]}`
 //! - `GET /api/anime/episodes?s=` → `{title, episodes: [{id, name, position, watched}]}`
 //! - `GET /api/anime/episode?s=&e=` → `{title, name, video, problem, subtitles: [name],
 //!   position, prev, next}`; `video` is the address to play, or null with the `problem`
-//! - `GET /api/anime/lines?s=&e=[&t=]` → `{lines: [{start, end, text}]}` of subtitle `t`
+//! - `GET /api/anime/lines?s=&e=[&t=]` → `{lines: [{start, end, text}]}` of subtitle `t`, the position in the episode's
+//!   `subtitles` list (0 is the first)
 //! - `GET /api/anime/words?s=&e=&t=&n=` → `{words: [{text, term, reading, gloss, status}]}`
 //!   of line `n`
 //! - `POST /api/anime/collect {s, e, t, n, token}` → as `/api/read/collect`

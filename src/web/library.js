@@ -71,7 +71,6 @@ async function anime(current) {
   const found = await r.json();
   if (!current()) return;
   const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs('anime')];
-  if (found.error) parts.push(note(found.error, 'error'));
   if (found.series.length) {
     parts.push(el('ul', { className: 'list' }, ...found.series.map(s => el('li', {},
       el('a', { href: 'watch?' + new URLSearchParams({ s: s.key }) }, el('b', { textContent: s.title }))))));

@@ -10,8 +10,8 @@ that works well on a phone. It no longer talks to a running Manatan: manga come 
 files and from Suwayomi-Server. Two commands are kept for moving away from Manatan, described below.
 hondana is a separate project and is not affiliated with Manatan.
 
-**Early days.** Today it imports flashcards, lets you review them, reads manga with every word on
-the page tappable, and explains photos of printed pages.
+**Early days.** It reviews flashcards, reads manga, anime and light novels with every word
+tappable, looks words up, tracks your JLPT progress and explains photos of printed pages.
 
 ## What hondana is not
 
@@ -121,7 +121,7 @@ files, inside a folder that holds only the picture, and one page is read at a ti
 
 **Let your agent use hondana:** `hondana mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server over stdio with tools to list decks, search and add cards, show deck statistics, list and mark words,
-show level progress and
+show level progress, read light novels and
 explain a picture. With Claude Code, using the same data folder as the web app:
 
 ```
@@ -218,9 +218,11 @@ and sign-in.
 The cover of an online manga is saved in `covers/` in the data folder the first time it loads, so
 it stays when the source's link to it expires. Refreshing a manga fetches its cover again.
 
-Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/search`
+Agents do the same over HTTP: `GET /api/library`, `GET /api/library/sources`, `POST /api/library/search`
 (`{"source", "query", "page"}`), `POST /api/library/add` (`{"key", "add"}`),
 `POST /api/library/manga` (`{"key", "refresh": true}` to fetch new chapters),
+`POST /api/library/open` (`{"key", "chapter"}`, before asking for its pages) and
+`POST /api/library/progress` (`{"key", "chapter", "page", "read"}`),
 `GET /api/library/extensions`, `POST /api/library/extensions`
 (`{"action": "install" | "update" | "uninstall", "id"}` or `{"action": "refresh"}`) and
 `POST /api/library/repos` (`{"url", "add"}`). Refresh after adding or removing a repository.
@@ -246,7 +248,7 @@ In the order needed to stop using Manatan:
 - [x] Create cards: the card API that Manatan add-ons already use, so they work unchanged
 - [x] Dictionaries (Yomitan format) with tap-to-look-up
 - [x] Known-word status, set while reading
-- [ ] Bring known words over from Manatan
+- [x] Bring known words over from Manatan (`import manatan`)
 - [x] Photographing a printed page
 - [x] OCR without a running Manatan (Mokuro files, or Google Lens)
 - [x] Manga library and reader, with online sources through Suwayomi-Server

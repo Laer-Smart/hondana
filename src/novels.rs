@@ -354,7 +354,7 @@ struct Place {
 async fn place(State(app): State<Shared>, Json(at): Json<Place>) -> Result<Response> {
     blocking(move || {
         match at.n.split_once(':') {
-            Some(("l" | "m", name)) if is_name(name) => {}
+            Some(("l", name)) if is_name(name) => {}
             _ => return Err(Error::not_found()),
         }
         database(&app.data)?.execute(
