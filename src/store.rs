@@ -218,6 +218,16 @@ impl Store {
     fn init(db: Connection) -> Result<Self> {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(SCHEMA)?;
+        // The reader once kept its word statuses under another name for the language, apart
+        // from the words page and the imports. One name now; a status already kept under it wins.
+        db.execute_batch(
+            "INSERT OR IGNORE INTO word_status (language, word, reading, state, at)
+                 SELECT 'ja', word, reading, state, at FROM word_status WHERE language = 'japanese';
+             DELETE FROM word_status WHERE language = 'japanese';
+             INSERT OR IGNORE INTO word_origin (language, word, origin)
+                 SELECT 'ja', word, origin FROM word_origin WHERE language = 'japanese';
+             DELETE FROM word_origin WHERE language = 'japanese';",
+        )?;
         Ok(Self(db))
     }
 
@@ -998,6 +1008,56 @@ mod tests {
         assert_eq!(recent[0].m, "s:5");
         assert_eq!(store.streak(now).unwrap(), 1);
         assert_eq!(store.days(1, now).unwrap()[0].pages, 2);
+    }
+
+    #[test]
+    fn words_kept_under_the_old_language_name_are_moved() {
+        let dir = std::env::temp_dir().join(format!("hondana-lang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let store = Store::open(&dir).unwrap();
+            let put = |language: &str, word: &str, state: &str| {
+                store
+                    .db()
+                    .execute(
+                        "INSERT INTO word_status (language, word, reading, state, at)
+                         VALUES (?1, ?2, '', ?3, 1)",
+                        [language, word, state],
+                    )
+                    .unwrap();
+            };
+            put("japanese", "猫", "known");
+            put("japanese", "犬", "learning");
+            put("ja", "犬", "known");
+        }
+        // Opening again does the move, and doing it twice changes nothing more.
+        for _ in 0..2 {
+            let store = Store::open(&dir).unwrap();
+            let mut found: Vec<(String, String)> = store
+                .set_words("ja")
+                .unwrap()
+                .into_iter()
+                .map(|(word, _, state, _)| (word, state))
+                .collect();
+            found.sort();
+            assert_eq!(
+                found,
+                [
+                    ("犬".to_owned(), "known".to_owned()),
+                    ("猫".to_owned(), "known".to_owned())
+                ]
+            );
+            let left: i64 = store
+                .db()
+                .query_row(
+                    "SELECT COUNT(*) FROM word_status WHERE language = 'japanese'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(left, 0);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

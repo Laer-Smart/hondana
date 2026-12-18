@@ -32,7 +32,7 @@ use crate::library::{self, Key};
 use crate::store::{Collected, PageKey, Store};
 use crate::web::{Failure, Shared};
 
-const LANGUAGE: &str = "japanese";
+const LANGUAGE: &str = crate::words::LANGUAGE;
 const MAX_WORD: usize = 600;
 const MAX_NAME: usize = 500;
 const MAX_PAGES: usize = 100_000;
