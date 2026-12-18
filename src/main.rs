@@ -20,10 +20,11 @@ use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "usage:
   hondana serve                          start the web app
-  hondana import manatan <url>           copy cards, media, schedule and known words from a running Manatan
+  hondana import manatan <url>           for moving away from Manatan: copy its cards, media,
+                                         schedule and known words
   hondana import library <manatan-url> <suwayomi-url> [--apply]
-                                         move followed manga, read marks and places from Manatan
-                                         to Suwayomi; without --apply only says what it would do
+                                         for moving away from Manatan: move followed manga, read
+                                         marks and places to Suwayomi; without --apply only says what it would do
   hondana import dictionary [--first] <zip>...
                                          add or update Yomitan dictionaries
   hondana mcp                            let an AI agent use hondana (MCP over stdio)
@@ -35,7 +36,6 @@ environment:
   HONDANA_AGENT     agent CLI that explains pages (default claude)
   HONDANA_VOICEVOX  address of a VOICEVOX engine for speech (optional)
   HONDANA_SUWAYOMI  address of a Suwayomi-Server, for manga from online sources
-  HONDANA_MANATAN   address of a Manatan, for its followed manga and text recognition
   HONDANA_LENS      on: send page pictures to Google Lens to recognise their text";
 
 fn data_dir() -> PathBuf {

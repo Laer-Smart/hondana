@@ -98,7 +98,7 @@ fn bad_books_and_names_are_refused() {
         "l:.x.epub",
         "l:secret",
         "x:1",
-        "m:../1",
+        "m:1",
         "",
     ] {
         assert!(open(&data, key).is_err(), "{key}");
@@ -111,13 +111,4 @@ fn the_sentence_around_a_word() {
     let words = ["犬", "。", "「", "猫", "だ", "。", "」", "鳥"];
     assert_eq!(sentence(&words, 3), ("「猫だ。」".into(), 1));
     assert_eq!(sentence(&words, 7), ("鳥".into(), 0));
-}
-
-#[test]
-fn what_manatan_lists() {
-    let item = json!({ "id": "abc 1", "title": "本", "author": "だれか" });
-    assert_eq!(listed(&item).unwrap().key, "m:abc 1");
-    let item = json!({ "metadata": { "id": "a", "title": "本" } });
-    assert_eq!(listed(&item).unwrap().title, "本");
-    assert_eq!(listed(&json!({ "id": "../x" })), None);
 }

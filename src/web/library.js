@@ -85,7 +85,7 @@ async function library(current) {
   const shelf = await api('');
   if (!current()) return;
   const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }));
-  if (shelf.suwayomi || shelf.manatan) head.append(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
+  if (shelf.suwayomi) head.append(el('a', { className: 'button', href: '#add', textContent: 'Add manga' }));
   const parts = [head, tabs('manga')];
   if (shelf.error) parts.push(note(shelf.error, 'error'));
   if (shelf.manga.length) {
@@ -108,7 +108,7 @@ async function library(current) {
   } else {
     parts.push(empty('Nothing here yet', 'Put folders of pictures or CBZ files in manga/ in the data folder.'));
   }
-  if (!shelf.suwayomi && !shelf.manatan) parts.push(note('Set HONDANA_MANATAN or HONDANA_SUWAYOMI to a running server to add manga from online sources.'));
+  if (!shelf.suwayomi) parts.push(note('Set HONDANA_SUWAYOMI to the address of a Suwayomi-Server to add manga from online sources.'));
   main.replaceChildren(...parts);
 }
 
@@ -247,7 +247,7 @@ async function manga(current, params, refresh = false) {
     const verb = read === chapters.length ? 'Read again: ' : half || last >= 0 ? 'Continue: ' : 'Start: ';
     actions.append(el('a', { className: 'button primary', href: reader(key, next.id), textContent: verb + next.name }));
   }
-  if (key.startsWith('s:') || key.startsWith('m:')) {
+  if (key.startsWith('s:')) {
     const add = el('button', { type: 'button', textContent: info.inLibrary ? 'Remove from library' : 'Add to library' });
     add.onclick = () => {
       add.disabled = true;

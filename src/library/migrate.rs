@@ -396,7 +396,7 @@ pub(crate) fn migrate(manatan_url: &str, suwayomi_url: &str, apply: bool) -> Res
         .sources()
         .unwrap_or_default()
         .into_iter()
-        .map(|(id, name, lang, _)| (id, printable(&format!("{name} ({lang})"))))
+        .map(|(id, name)| (id, printable(&name)))
         .collect();
 
     let mut report = Report {

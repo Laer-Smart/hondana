@@ -1,7 +1,6 @@
-//! Light novels: EPUB files under `novels/` in the data folder, and those kept in the Manatan
-//! at `HONDANA_MANATAN`. A novel is named by a key (`l:<file>` or `m:<Manatan id>`), a chapter,
-//! paragraph or picture by its number, so the browser never hands the server a path.
-//! Manatan is only read; the place in a book is kept here.
+//! Light novels: EPUB files under `novels/` in the data folder. A novel is named by a key
+//! (`l:<file>`), a chapter, paragraph or picture by its number, so the browser never hands the
+//! server a path.
 
 mod epub;
 
@@ -28,7 +27,6 @@ use crate::web::Shared;
 use epub::{Block, Book, MAX_FILE};
 
 const DECK: &str = "Novels";
-const MAX_LIST: u64 = 10 * 1024 * 1024;
 /// Paragraphs looked up in one request.
 const MAX_ASKED: usize = 30;
 
@@ -93,92 +91,6 @@ fn is_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-// ---------- Manatan ----------
-
-struct Manatan {
-    base: String,
-    agent: ureq::Agent,
-}
-
-impl Manatan {
-    fn from_env() -> Option<Self> {
-        Self::new(&std::env::var("HONDANA_MANATAN").ok()?)
-    }
-
-    fn new(url: &str) -> Option<Self> {
-        let url = url.trim().trim_end_matches('/');
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return None;
-        }
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(60)))
-            .max_redirects(0)
-            .proxy(None)
-            .build();
-        Some(Self {
-            base: format!("{url}/api/novels"),
-            agent: config.into(),
-        })
-    }
-
-    fn get(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
-        let silent = || Error(StatusCode::BAD_GATEWAY, "Manatan did not answer".into());
-        let failed = |what: ureq::Error| {
-            eprintln!("Manatan: {what}");
-            silent()
-        };
-        let mut response = self
-            .agent
-            .get(format!("{}{path}", self.base))
-            .call()
-            .map_err(failed)?;
-        if !response.status().is_success() {
-            return Err(silent());
-        }
-        response
-            .body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .map_err(failed)
-    }
-
-    fn list(&self) -> Result<Vec<Listed>> {
-        let found: Vec<Value> =
-            serde_json::from_slice(&self.get("", MAX_LIST)?).map_err(anyhow::Error::from)?;
-        Ok(found.iter().filter_map(listed).collect())
-    }
-
-    /// The book, kept in `cache` from the first time it is asked for.
-    fn book(&self, cache: &Path, id: &str) -> Result<PathBuf> {
-        let hash: String = ring::digest::digest(&ring::digest::SHA256, id.as_bytes()).as_ref()
-            [..16]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let path = cache.join(format!("{hash}.epub"));
-        if !path.is_file() {
-            // Every byte that could mean something in an address is escaped.
-            let escaped: String = id
-                .bytes()
-                .map(|b| {
-                    if b.is_ascii_alphanumeric() || b"-_".contains(&b) {
-                        char::from(b).to_string()
-                    } else {
-                        format!("%{b:02X}")
-                    }
-                })
-                .collect();
-            let bytes = self.get(&format!("/{escaped}/file"), MAX_FILE)?;
-            std::fs::create_dir_all(cache)?;
-            let part = part(cache);
-            std::fs::write(&part, bytes)?;
-            std::fs::rename(&part, &path)?;
-        }
-        Ok(path)
-    }
-}
-
 /// A name for a file being written. The dot keeps it off the shelf.
 fn part(folder: &Path) -> PathBuf {
     static WRITTEN: AtomicU64 = AtomicU64::new(0);
@@ -191,21 +103,6 @@ pub(crate) struct Listed {
     key: String,
     title: String,
     author: Option<String>,
-}
-
-fn listed(item: &Value) -> Option<Listed> {
-    let field = |name: &str| {
-        item[name]
-            .as_str()
-            .or_else(|| item["metadata"][name].as_str())
-            .map(|s| s.chars().take(300).collect::<String>())
-    };
-    let id = field("id").filter(|id| is_name(id))?;
-    Some(Listed {
-        key: format!("m:{id}"),
-        title: field("title").unwrap_or_else(|| id.clone()),
-        author: field("author"),
-    })
 }
 
 // ---------- The shelf ----------
@@ -247,23 +144,14 @@ fn local(data: &Path) -> Result<Vec<Listed>> {
         .collect())
 }
 
-/// Every novel, and what went wrong with Manatan if something did.
-pub(crate) fn shelf(data: &Path) -> Result<(Vec<Listed>, Option<String>)> {
-    let mut all = local(data)?;
-    match Manatan::from_env().map(|m| m.list()) {
-        Some(Ok(more)) => all.extend(more),
-        Some(Err(e)) => return Ok((all, Some(e.1))),
-        None => {}
-    }
-    Ok((all, None))
+/// Every novel.
+pub(crate) fn shelf(data: &Path) -> Result<Vec<Listed>> {
+    local(data)
 }
 
 fn open(data: &Path, key: &str) -> Result<Book> {
     let path = match key.split_once(':') {
         Some(("l", name)) if is_name(name) && is_epub(name) => folder(data).join(name),
-        Some(("m", id)) if is_name(id) => Manatan::from_env()
-            .ok_or_else(Error::not_found)?
-            .book(&data.join("cache/novels"), id)?,
         _ => return Err(Error::not_found()),
     };
     if !path.is_file() {
@@ -362,11 +250,7 @@ async fn blocking(work: impl FnOnce() -> Result<Response> + Send + 'static) -> R
 }
 
 async fn list(State(app): State<Shared>) -> Result<Response> {
-    blocking(move || {
-        let (novels, error) = shelf(&app.data)?;
-        Ok(Json(json!({ "novels": novels, "error": error })).into_response())
-    })
-    .await
+    blocking(move || Ok(Json(json!({ "novels": shelf(&app.data)? })).into_response())).await
 }
 
 #[derive(Deserialize)]

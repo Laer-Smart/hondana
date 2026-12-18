@@ -41,24 +41,38 @@ const RECENT: i64 = 24;
 
 type Reply = Result<Response, Failure>;
 
-/// Where Manatan is, how to make sound and how to run the agent.
+/// How to make sound and how to run the agent: in tests, from the made-up ones for this folder.
 #[cfg(not(test))]
-fn services(_data: &Path) -> (Option<String>, Settings) {
-    let manatan = std::env::var("HONDANA_MANATAN")
-        .ok()
-        .filter(|url| !url.is_empty());
-    (manatan, Settings::from_env())
+fn services(_data: &Path) -> Settings {
+    Settings::from_env()
 }
 
-/// In tests each data folder names its own made-up servers, so the environment of whoever
-/// runs them never sends anything to a real one.
 #[cfg(test)]
-fn services(data: &Path) -> (Option<String>, Settings) {
-    let (manatan, voicevox) = tests::services(data);
+fn services(data: &Path) -> Settings {
     let mut settings = Settings::from_env();
-    settings.voicevox = voicevox;
+    settings.voicevox = tests::voicevox(data);
     settings.command = tests::agent(data);
-    (manatan, settings)
+    settings
+}
+
+/// Whether pages can be recognised: by Google Lens when it is turned on, and in tests by a
+/// made-up recogniser, so that tests never reach Google.
+fn can_recognise(data: &Path) -> bool {
+    #[cfg(test)]
+    if tests::can_recognise(data) {
+        return true;
+    }
+    let _ = data;
+    lens::enabled()
+}
+
+fn recognise(data: &Path, picture: &[u8]) -> anyhow::Result<serde_json::Value> {
+    #[cfg(test)]
+    if tests::can_recognise(data) {
+        return tests::recognise(data, picture);
+    }
+    let _ = data;
+    lens::recognise(picture)
 }
 
 fn store(app: &Shared) -> MutexGuard<'_, Store> {
@@ -111,8 +125,8 @@ fn cached(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
     Ok(found.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-/// The recognised page: from the volume's Mokuro file, the cache, Manatan, or else Google
-/// Lens. `None` when there is no OCR. A failure is not cached.
+/// The recognised page: from the volume's Mokuro file, the cache, or else Google Lens
+/// when it is turned on. `None` when there is no OCR. A failure is not cached.
 fn recognised(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
     // Wins over the cache, and is saved there so that taps find the same bubbles.
     if let Some(page) = mokuro::page(&app.data, &at.m, &at.c, at.p) {
@@ -122,8 +136,7 @@ fn recognised(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
     if let Some(page) = cached(app, at)? {
         return Ok(Some(page));
     }
-    let (manatan, _) = services(&app.data);
-    if manatan.is_none() && !lens::enabled() {
+    if !can_recognise(&app.data) {
         return Ok(None);
     }
     let name = format!("hondana/{}/{}/{}", at.m, at.c, at.p);
@@ -134,11 +147,8 @@ fn recognised(app: &Shared, at: &At) -> anyhow::Result<Option<ocr::Page>> {
         }
         let page = library::picture_of(&app.data, &at.m, &at.c, at.p)
             .map_err(|_| anyhow::anyhow!("cannot get the picture"))
-            .and_then(|(kind, picture)| {
-                let answer = match &manatan {
-                    Some(url) => ocr::recognise(url, &name, kind, &picture)?,
-                    None => lens::recognise(&picture)?,
-                };
+            .and_then(|(_, picture)| {
+                let answer = recognise(&app.data, &picture)?;
                 ocr::parse(&answer, aspect(&picture))
             });
         match page {
@@ -452,7 +462,7 @@ pub(crate) fn keep(
         None
     } else {
         let picture = picture();
-        let (_, settings) = services(&app.data);
+        let settings = services(&app.data);
         let mut card = card::make(&app.media, &settings, picture.as_deref(), bubble, token)?;
         if let Some((deck, tag)) = deck {
             card.deck = deck.into();
@@ -524,7 +534,7 @@ fn save_sentence(
     let mut existed = has_source(&store(app), &source)?;
     if !existed {
         let picture = library::picture_of(&app.data, &at.m, &at.c, at.p).ok();
-        let (_, settings) = services(&app.data);
+        let settings = services(&app.data);
         let new = card::make_sentence(
             &app.media,
             &settings,
@@ -593,7 +603,7 @@ struct Say {
 
 /// The media file that says a bubble or one of its words, if it can be made.
 fn clip(app: &Shared, at: &At, say: (usize, Option<usize>)) -> anyhow::Result<Option<String>> {
-    let (_, settings) = services(&app.data);
+    let settings = services(&app.data);
     if settings.voicevox.is_none() {
         return Ok(None);
     }

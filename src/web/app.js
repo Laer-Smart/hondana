@@ -178,7 +178,7 @@ async function decks(current) {
   const title = el('h1', { textContent: 'Review' });
   if (!list.length) {
     return page(title, el('div', { className: 'empty' }, el('b', { textContent: 'No cards yet' }),
-      'Save words while reading, or run ', el('code', { textContent: 'hondana import manatan <url>' })));
+      'Save words while reading, or collect them from a page or a line of anime.'));
   }
   const count = (n, name, colour) => el('span', { className: n ? 'tag ' + colour : 'tag', textContent: number(n) + ' ' + name });
   page(title, el('ul', { className: 'list' }, ...list.map(d => el('li', {}, el('a', { href: '#' + d.id },

@@ -1,7 +1,7 @@
 //! Anime with Japanese subtitles under the picture.
 //!
 //! Series are folders under `anime/` in the data folder (keys `l:<folder>`, episodes named by
-//! file) and, with `HONDANA_MANATAN`, the anime kept there (`m:<id>`, episodes by number).
+//! file).
 //! Nothing is converted: a file the browser cannot play is listed with the reason.
 //!
 //! API, for the page and for agents:
@@ -18,14 +18,10 @@
 //! Word status is set with `POST /api/read/word`.
 
 mod local;
-mod remote;
 mod subtitles;
 
-use std::collections::HashMap;
 use std::io::{Read, SeekFrom};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{Query, State};
@@ -33,7 +29,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -43,63 +39,14 @@ use crate::cards_api;
 use crate::read::line;
 use crate::store::PageKey;
 use crate::web::{Failure, Shared};
-use remote::Manatan;
 
 const DECK: (&str, &str) = ("Anime", "anime");
-/// Finding a video makes Manatan ask its source, so the answer is kept while it is watched.
-const KEPT: Duration = Duration::from_secs(600);
 
 type Reply = Result<Response, Failure>;
-type Videos = HashMap<(i64, i64), (Instant, Arc<Result<remote::Video, &'static str>>)>;
-
-struct Sources {
-    manatan: Option<Manatan>,
-    videos: Mutex<Videos>,
-}
-
-type Ext = Extension<Arc<Sources>>;
-
-impl Sources {
-    fn video(
-        &self,
-        id: i64,
-        index: i64,
-    ) -> Option<anyhow::Result<Arc<Result<remote::Video, &'static str>>>> {
-        let manatan = self.manatan.as_ref()?;
-        let kept = self
-            .videos
-            .lock()
-            .expect("videos lock")
-            .get(&(id, index))
-            .cloned();
-        if let Some((at, video)) = kept
-            && at.elapsed() < KEPT
-        {
-            return Some(Ok(video));
-        }
-        Some(manatan.video(id, index).map(|video| {
-            let video = Arc::new(video);
-            let mut videos = self.videos.lock().expect("videos lock");
-            videos.retain(|_, (at, _)| at.elapsed() < KEPT);
-            videos.insert((id, index), (Instant::now(), video.clone()));
-            video
-        }))
-    }
-}
-
-enum Series {
-    Local(String),
-    Manatan(i64),
-}
-
-fn series(key: &str) -> Option<Series> {
+/// The folder of a local series. Keys that named anime kept in a Manatan are not found.
+fn series(key: &str) -> Option<String> {
     match key.split_once(':')? {
-        ("l", name) if local::is_name(name) => Some(Series::Local(name.to_owned())),
-        ("m", id) => id
-            .parse()
-            .ok()
-            .filter(|&n: &i64| n >= 0)
-            .map(Series::Manatan),
+        ("l", name) if local::is_name(name) => Some(name.to_owned()),
         _ => None,
     }
 }
@@ -112,38 +59,18 @@ fn missing() -> Response {
     refuse(StatusCode::NOT_FOUND, "not found")
 }
 
-fn unreachable(e: anyhow::Error) -> Response {
-    eprintln!("Manatan: {e:#}");
-    refuse(
-        StatusCode::BAD_GATEWAY,
-        "Manatan did not give a usable answer",
-    )
-}
-
 /// File, network and dictionary work, kept off the request threads.
 async fn blocking(work: impl FnOnce() -> anyhow::Result<Response> + Send + 'static) -> Reply {
     Ok(tokio::task::spawn_blocking(work).await??)
 }
 
-async fn list(State(app): State<Shared>, Extension(sources): Ext) -> Reply {
+async fn list(State(app): State<Shared>) -> Reply {
     blocking(move || {
-        let mut found: Vec<_> = local::series(&app.data)
+        let found: Vec<_> = local::series(&app.data)
             .into_iter()
             .map(|name| json!({ "key": format!("l:{name}"), "title": name }))
             .collect();
-        let mut error = None;
-        match sources.manatan.as_ref().map(Manatan::series) {
-            Some(Ok(kept)) => found.extend(
-                kept.into_iter()
-                    .map(|(id, title)| json!({ "key": format!("m:{id}"), "title": title })),
-            ),
-            Some(Err(e)) => {
-                eprintln!("Manatan: {e:#}");
-                error = Some("Manatan did not give a usable answer");
-            }
-            None => {}
-        }
-        Ok(Json(json!({ "series": found, "error": error })).into_response())
+        Ok(Json(json!({ "series": found })).into_response())
     })
     .await
 }
@@ -154,35 +81,20 @@ struct Listing {
     episodes: Vec<(String, String, bool)>,
 }
 
-fn listing(app: &Shared, sources: &Sources, key: &str) -> Result<Listing, Response> {
-    match series(key).ok_or_else(missing)? {
-        Series::Local(name) => {
-            let episodes = local::episodes(&app.data, &name).ok_or_else(missing)?;
-            let episodes = episodes
-                .into_iter()
-                .map(|file| {
-                    let shown = file.rsplit_once('.').map_or(&*file, |f| f.0).to_owned();
-                    (file, shown, false)
-                })
-                .collect();
-            Ok(Listing {
-                title: name,
-                episodes,
-            })
-        }
-        Series::Manatan(id) => {
-            let manatan = sources.manatan.as_ref().ok_or_else(missing)?;
-            let title = manatan.title(id).map_err(unreachable)?;
-            let episodes = manatan.episodes(id).map_err(unreachable)?;
-            Ok(Listing {
-                title,
-                episodes: episodes
-                    .into_iter()
-                    .map(|e| (e.index.to_string(), e.name, e.watched))
-                    .collect(),
-            })
-        }
-    }
+fn listing(app: &Shared, key: &str) -> Result<Listing, Response> {
+    let name = series(key).ok_or_else(missing)?;
+    let episodes = local::episodes(&app.data, &name).ok_or_else(missing)?;
+    let episodes = episodes
+        .into_iter()
+        .map(|file| {
+            let shown = file.rsplit_once('.').map_or(&*file, |f| f.0).to_owned();
+            (file, shown, false)
+        })
+        .collect();
+    Ok(Listing {
+        title: name,
+        episodes,
+    })
 }
 
 #[derive(Deserialize)]
@@ -198,13 +110,9 @@ struct Which {
     n: usize,
 }
 
-async fn episodes(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Query(which): Query<Which>,
-) -> Reply {
+async fn episodes(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
     blocking(move || {
-        let found = match listing(&app, &sources, &which.s) {
+        let found = match listing(&app, &which.s) {
             Ok(found) => found,
             Err(response) => return Ok(response),
         };
@@ -223,72 +131,24 @@ async fn episodes(
     .await
 }
 
-/// The episode's subtitles: names, and how to read one of them.
-enum Tracks {
-    Local(Vec<PathBuf>),
-    Manatan(Arc<Result<remote::Video, &'static str>>),
+/// The episode's subtitle files.
+fn tracks(app: &Shared, key: &str, episode: &str) -> Result<Vec<PathBuf>, Response> {
+    let name = series(key).ok_or_else(missing)?;
+    local::video(&app.data, &name, episode).ok_or_else(missing)?;
+    Ok(local::subtitles(&app.data, &name, episode)
+        .iter()
+        .filter_map(|file| local::subtitle(&app.data, &name, file))
+        .collect())
 }
 
-impl Tracks {
-    fn names(&self) -> Vec<String> {
-        match self {
-            Self::Local(files) => files
-                .iter()
-                .filter_map(|f| Some(f.file_name()?.to_string_lossy().into_owned()))
-                .collect(),
-            Self::Manatan(video) => video
-                .iter()
-                .flat_map(|v| &v.tracks)
-                .map(|t| t.name.clone())
-                .collect(),
-        }
-    }
-}
-
-fn tracks(app: &Shared, sources: &Sources, key: &str, episode: &str) -> Result<Tracks, Response> {
-    match series(key).ok_or_else(missing)? {
-        Series::Local(name) => {
-            local::video(&app.data, &name, episode).ok_or_else(missing)?;
-            Ok(Tracks::Local(
-                local::subtitles(&app.data, &name, episode)
-                    .iter()
-                    .filter_map(|file| local::subtitle(&app.data, &name, file))
-                    .collect(),
-            ))
-        }
-        Series::Manatan(id) => {
-            let index = episode
-                .parse()
-                .ok()
-                .filter(|&n: &i64| n >= 0)
-                .ok_or_else(missing)?;
-            let video = sources.video(id, index).ok_or_else(missing)?;
-            Ok(Tracks::Manatan(video.map_err(unreachable)?))
-        }
-    }
-}
-
-fn lines(app: &Shared, sources: &Sources, which: &Which) -> Result<Vec<subtitles::Line>, Response> {
+fn lines(app: &Shared, which: &Which) -> Result<Vec<subtitles::Line>, Response> {
     let none = || refuse(StatusCode::NOT_FOUND, "no such subtitle");
-    let bytes = match tracks(app, sources, &which.s, &which.e)? {
-        Tracks::Local(files) => {
-            let file = files.get(which.t).ok_or_else(none)?;
-            let mut bytes = Vec::new();
-            std::fs::File::open(file)
-                .and_then(|f| f.take(subtitles::MAX_FILE).read_to_end(&mut bytes))
-                .map_err(|_| none())?;
-            bytes
-        }
-        Tracks::Manatan(video) => {
-            let track = video
-                .iter()
-                .flat_map(|v| &v.tracks)
-                .nth(which.t)
-                .ok_or_else(none)?;
-            let manatan = sources.manatan.as_ref().ok_or_else(none)?;
-            manatan.subtitle(&track.path).map_err(unreachable)?
-        }
-    };
+    let files = tracks(app, &which.s, &which.e)?;
+    let file = files.get(which.t).ok_or_else(none)?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|f| f.take(subtitles::MAX_FILE).read_to_end(&mut bytes))
+        .map_err(|_| none())?;
     subtitles::parse(&bytes).ok_or_else(|| {
         refuse(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -297,27 +157,20 @@ fn lines(app: &Shared, sources: &Sources, which: &Which) -> Result<Vec<subtitles
     })
 }
 
-async fn episode(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Query(which): Query<Which>,
-) -> Reply {
+async fn episode(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
     blocking(move || {
-        let found = match listing(&app, &sources, &which.s) {
+        let found = match listing(&app, &which.s) {
             Ok(found) => found,
             Err(response) => return Ok(response),
         };
         let Some(at) = found.episodes.iter().position(|e| e.0 == which.e) else {
             return Ok(missing());
         };
-        let tracks = match tracks(&app, &sources, &which.s, &which.e) {
+        let tracks = match tracks(&app, &which.s, &which.e) {
             Ok(tracks) => tracks,
             Err(response) => return Ok(response),
         };
-        let problem = match &tracks {
-            Tracks::Local(_) => local::kind(&which.e).err(),
-            Tracks::Manatan(video) => video.as_ref().as_ref().err().map(|e| (*e).to_owned()),
-        };
+        let problem = local::kind(&which.e).err();
         let address = format!(
             "api/anime/video?s={}&e={}",
             encode(&which.s),
@@ -330,7 +183,10 @@ async fn episode(
             "name": found.episodes[at].1,
             "video": problem.is_none().then_some(address),
             "problem": problem,
-            "subtitles": tracks.names(),
+            "subtitles": tracks
+                .iter()
+                .filter_map(|f| Some(f.file_name()?.to_string_lossy().into_owned()))
+                .collect::<Vec<_>>(),
             "position": place.map_or(0.0, |p| p.position),
             "prev": id(at.checked_sub(1)),
             "next": id(Some(at + 1)),
@@ -351,13 +207,9 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-async fn subtitle_lines(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Query(which): Query<Which>,
-) -> Reply {
+async fn subtitle_lines(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
     blocking(move || {
-        Ok(match lines(&app, &sources, &which) {
+        Ok(match lines(&app, &which) {
             Ok(lines) => Json(json!({ "lines": lines })).into_response(),
             Err(response) => response,
         })
@@ -365,13 +217,9 @@ async fn subtitle_lines(
     .await
 }
 
-async fn words(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Query(which): Query<Which>,
-) -> Reply {
+async fn words(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
     blocking(move || {
-        let lines = match lines(&app, &sources, &which) {
+        let lines = match lines(&app, &which) {
             Ok(lines) => lines,
             Err(response) => return Ok(response),
         };
@@ -393,11 +241,7 @@ struct Collect {
     token: usize,
 }
 
-async fn collect(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Json(c): Json<Collect>,
-) -> Reply {
+async fn collect(State(app): State<Shared>, Json(c): Json<Collect>) -> Reply {
     blocking(move || {
         let which = Which {
             s: c.s,
@@ -405,7 +249,7 @@ async fn collect(
             t: c.t,
             n: c.n,
         };
-        let lines = match lines(&app, &sources, &which) {
+        let lines = match lines(&app, &which) {
             Ok(lines) => lines,
             Err(response) => return Ok(response),
         };
@@ -523,56 +367,16 @@ async fn file(path: PathBuf, kind: &'static str, headers: &HeaderMap) -> Reply {
     ))
 }
 
-async fn video(
-    State(app): State<Shared>,
-    Extension(sources): Ext,
-    Query(which): Query<Which>,
-    headers: HeaderMap,
-) -> Reply {
-    match series(&which.s) {
-        Some(Series::Local(name)) => {
-            let Some(path) = local::video(&app.data, &name, &which.e) else {
-                return Ok(missing());
-            };
-            match local::kind(&which.e) {
-                Ok(kind) => file(path, kind, &headers).await,
-                Err(why) => Ok(refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, &why)),
-            }
-        }
-        Some(Series::Manatan(id)) => {
-            let Ok(index) = which.e.parse::<i64>() else {
-                return Ok(missing());
-            };
-            let (start, end) = match range(&headers) {
-                Some((Some(start), end)) => (start, end),
-                _ => (0, None),
-            };
-            blocking(move || {
-                let found = match sources.video(id, index) {
-                    Some(found) if index >= 0 => found,
-                    _ => return Ok(missing()),
-                };
-                let found = match found {
-                    Ok(found) => found,
-                    Err(e) => return Ok(unreachable(e)),
-                };
-                let (Ok(video), Some(manatan)) = (found.as_ref(), sources.manatan.as_ref()) else {
-                    return Ok(missing());
-                };
-                Ok(match manatan.part(&video.path, start, end) {
-                    Ok(part) => video_response(
-                        StatusCode::PARTIAL_CONTENT,
-                        part.kind,
-                        part.bytes.len() as u64,
-                        Some(part.range),
-                        part.bytes.into(),
-                    ),
-                    Err(e) => unreachable(e),
-                })
-            })
-            .await
-        }
-        None => Ok(missing()),
+async fn video(State(app): State<Shared>, Query(which): Query<Which>, headers: HeaderMap) -> Reply {
+    let Some(name) = series(&which.s) else {
+        return Ok(missing());
+    };
+    let Some(path) = local::video(&app.data, &name, &which.e) else {
+        return Ok(missing());
+    };
+    match local::kind(&which.e) {
+        Ok(kind) => file(path, kind, &headers).await,
+        Err(why) => Ok(refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, &why)),
     }
 }
 
@@ -580,7 +384,7 @@ fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], body)
 }
 
-fn routes(manatan: Option<Manatan>) -> Router<Shared> {
+pub fn router() -> Router<Shared> {
     Router::new()
         .route(
             "/watch",
@@ -603,15 +407,4 @@ fn routes(manatan: Option<Manatan>) -> Router<Shared> {
         .route("/api/anime/collect", post(collect))
         .route("/api/anime/progress", post(progress))
         .route_layer(middleware::from_fn(cards_api::same_site))
-        .layer(Extension(Arc::new(Sources {
-            manatan,
-            videos: Mutex::default(),
-        })))
-}
-
-pub fn router() -> Router<Shared> {
-    let manatan = std::env::var("HONDANA_MANATAN")
-        .ok()
-        .and_then(|url| Manatan::new(&url));
-    routes(manatan)
 }

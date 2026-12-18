@@ -460,8 +460,8 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
             Ok(json!({ "changed": changed }))
         }
         "list_novels" => {
-            let (novels, error) = crate::novels::shelf(data).map_err(|e| anyhow::anyhow!("{e}"))?;
-            Ok(json!({ "novels": novels, "error": error }))
+            let novels = crate::novels::shelf(data).map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({ "novels": novels }))
         }
         "novel_chapters" => {
             let args: Novel = arguments(args)?;

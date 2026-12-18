@@ -32,13 +32,11 @@ async function novelShelf(current) {
   };
 
   const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }), add, file), tabs('novels'), failure];
-  if (found.error) parts.push(note(found.error, 'error'));
   if (found.novels.length) {
     parts.push(el('ul', { className: 'grid' }, ...found.novels.map(novel => {
       const img = el('img', { className: 'cover', alt: '', loading: 'lazy' });
       img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
-      // A Manatan book is fetched whole when first opened, so its cover is not asked for here.
-      if (novel.key.startsWith('l:')) img.src = 'api/novels/cover?' + new URLSearchParams({ n: novel.key });
+      img.src = 'api/novels/cover?' + new URLSearchParams({ n: novel.key });
       return el('li', {}, el('a', { className: 'tile', href: 'novel?' + new URLSearchParams({ n: novel.key }) },
         img, el('span', { className: 'title', textContent: novel.title })));
     })));

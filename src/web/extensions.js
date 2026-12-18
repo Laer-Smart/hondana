@@ -1,4 +1,4 @@
-// Extension repositories and extensions (#extensions), of Suwayomi or Manatan. Loaded before
+// Extension repositories and extensions (#extensions), of Suwayomi. Loaded before
 // library.js, whose helpers it uses when called. Names and links come from strangers: text only.
 const SHOWN = 100; // extensions drawn at a time
 

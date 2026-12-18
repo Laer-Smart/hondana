@@ -101,7 +101,7 @@ fn run(app: &Shared, at: &At, title: &str) -> Result<()> {
     std::fs::create_dir_all(folder(&app.data))?;
     let copy = folder(&app.data).join(format!("{}.{extension}", id(at)));
     ai::write(&copy, &picture)?;
-    let settings = super::services(&app.data).1;
+    let settings = super::services(&app.data);
     let notes = notes(&app.data, at, title);
     let answer = ai::explain(&app.data, &settings, &copy, &notes);
     let _ = std::fs::remove_file(&copy);

@@ -1,5 +1,5 @@
 //! The reader from the outside: a running hondana, a made-up manga page, and made-up
-//! servers standing in for Manatan and VOICEVOX.
+//! a stand-in for text recognition and a server standing in for VOICEVOX.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -8,10 +8,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::Router;
-use axum::body::Bytes;
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use axum::routing::post;
 use serde_json::{Value, json};
 
@@ -19,16 +15,27 @@ use crate::dictionary::Token;
 
 #[derive(Default, Clone)]
 struct Fakes {
-    manatan: Option<String>,
+    ocr: Option<Arc<Ocr>>,
     voicevox: Option<String>,
     agent: Option<String>,
 }
 
 static FAKES: LazyLock<Mutex<HashMap<PathBuf, Fakes>>> = LazyLock::new(Mutex::default);
 
-pub(super) fn services(data: &Path) -> (Option<String>, Option<String>) {
-    let fakes = FAKES.lock().unwrap().get(data).cloned().unwrap_or_default();
-    (fakes.manatan, fakes.voicevox)
+pub(super) fn voicevox(data: &Path) -> Option<String> {
+    FAKES
+        .lock()
+        .unwrap()
+        .get(data)
+        .and_then(|f| f.voicevox.clone())
+}
+
+pub(super) fn can_recognise(data: &Path) -> bool {
+    FAKES
+        .lock()
+        .unwrap()
+        .get(data)
+        .is_some_and(|f| f.ocr.is_some())
 }
 
 /// The made-up agent, or a command that does not exist: tests never run a real one.
@@ -68,33 +75,24 @@ struct Ocr {
     broken: AtomicBool,
 }
 
-async fn ocr(State(ocr): State<Arc<Ocr>>, body: Bytes) -> axum::response::Response {
+/// What recognition answers in tests, in place of Google Lens, which tests never reach.
+pub(super) fn recognise(data: &Path, picture: &[u8]) -> anyhow::Result<Value> {
+    let ocr = FAKES.lock().unwrap().get(data).and_then(|f| f.ocr.clone());
+    let ocr = ocr.ok_or_else(|| anyhow::anyhow!("no recognition"))?;
     ocr.asked.fetch_add(1, Ordering::SeqCst);
-    let body = String::from_utf8_lossy(&body);
-    let sent = [
-        "name=\"source_url\"",
-        "hondana/l:Made up/1/0",
-        "name=\"backend\"\r\n\r\nlens",
-        "name=\"language\"\r\n\r\njapanese",
-        "name=\"add_space_on_merge\"\r\n\r\nfalse",
-        "name=\"image\"",
-        "Content-Type: image/png",
-    ];
-    if !sent.iter().all(|part| body.contains(part)) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
+    assert!(picture.starts_with(b"\x89PNG"), "the picture is sent whole");
     if ocr.broken.load(Ordering::SeqCst) {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        anyhow::bail!("recognition is broken");
     }
     // Long enough for a second request for the page to arrive.
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    std::thread::sleep(std::time::Duration::from_millis(150));
     let rect = |x: f64, y: f64, w: f64, h: f64| json!({ "x": x, "y": y, "width": w, "height": h });
     let piece = |text: &str, x: f64, y: f64, h: f64| {
         let mut piece = rect(x, y, 0.1, h);
         piece["text"] = text.into();
         piece
     };
-    axum::Json(json!([{
+    Ok(json!([{
         "text": "懐か\nしい本は。",
         "tightBoundingBox": rect(0.4, 0.1, 0.2, 0.5),
         "lineGeometries": [rect(0.5, 0.1, 0.1, 0.2), rect(0.4, 0.1, 0.1, 0.5)],
@@ -103,7 +101,6 @@ async fn ocr(State(ocr): State<Arc<Ocr>>, body: Bytes) -> axum::response::Respon
             piece("本は。", 0.4, 0.3, 0.3),
         ],
     }]))
-    .into_response()
 }
 
 async fn listen(router: Router) -> String {
@@ -155,10 +152,7 @@ impl Server {
         let ocr_state = Arc::new(Ocr::default());
         let mut fakes = Fakes::default();
         if with_fakes {
-            let manatan = Router::new()
-                .route("/api/ocr/ocr-image", post(ocr))
-                .with_state(ocr_state.clone());
-            fakes.manatan = Some(listen(manatan).await);
+            fakes.ocr = Some(ocr_state.clone());
             let voicevox = Router::new()
                 .route(
                     "/audio_query",

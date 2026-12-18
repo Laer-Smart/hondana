@@ -93,9 +93,8 @@ The full dictionary entry for the peek card's "more" is the existing
 - `/read?m=&c=` the reader. Manga pages link here.
 
 ## Light novels
-EPUB files in `novels/` in the data folder (or added from the Light novels tab, 100 MB at most),
-and the novels of the Manatan at `HONDANA_MANATAN`, which is only read: a book is copied to
-`cache/novels/` when first opened, and the place in it is kept by hondana.
+EPUB files in `novels/` in the data folder (or added from the Light novels tab, 100 MB at most).
+The place in a book is kept by hondana.
 
 `n` is the novel's key, `c` a chapter and `b` a paragraph, both counted from 0.
 - `GET /api/novels`, `GET /api/novels/book?n=` (chapters and saved place)

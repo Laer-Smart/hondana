@@ -1,17 +1,15 @@
-//! Recognised pages, and text recognition by a Manatan at `HONDANA_MANATAN`.
+//! Recognised pages: the shape of a recognised page, and checking what recognition answers.
 //!
 //! The answer is untrusted: every number is clamped and every list and string is cut.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Duration;
 
 use crate::ai::furigana::{is_kana, is_kanji};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const MAX_ANSWER: u64 = 8 * 1024 * 1024;
 const MAX_BLOCKS: usize = 200;
 const MAX_TEXT: usize = 600;
 const MAX_PAGE_TEXT: usize = 6_000;
@@ -139,7 +137,7 @@ fn in_reading_order(mut blocks: Vec<Block>) -> Vec<Block> {
     ordered
 }
 
-/// Reads a list of blocks in Manatan's shape.
+/// Reads a list of blocks in the shape Lens recognition gives.
 pub fn parse(answer: &Value, aspect: f64) -> Result<Page> {
     let Some(found) = answer.as_array() else {
         bail!("the OCR answer is not a list");
@@ -165,63 +163,6 @@ pub fn parse(answer: &Value, aspect: f64) -> Result<Page> {
         aspect,
         blocks: in_reading_order(blocks),
     })
-}
-
-/// Sends one picture and returns the answer as it came.
-pub fn recognise(base: &str, name: &str, kind: &str, picture: &[u8]) -> Result<Value> {
-    if !(base.starts_with("http://") || base.starts_with("https://")) {
-        bail!("HONDANA_MANATAN is not an http or https address");
-    }
-    let boundary = format!("hondana-{:032x}", u128::from_be_bytes(random()?));
-    let mut body = Vec::with_capacity(picture.len() + 1024);
-    for (field, value) in [
-        ("source_url", name),
-        ("content_type", kind),
-        ("add_space_on_merge", "false"),
-        ("language", "japanese"),
-        ("backend", "lens"),
-    ] {
-        let part = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
-        );
-        body.extend_from_slice(part.as_bytes());
-    }
-    let part = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"page\"\r\n\
-         Content-Type: {kind}\r\n\r\n"
-    );
-    body.extend_from_slice(part.as_bytes());
-    body.extend_from_slice(picture);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(90)))
-        .max_redirects(0)
-        .proxy(None)
-        .build()
-        .into();
-    let mut response = agent
-        .post(format!("{}/api/ocr/ocr-image", base.trim_end_matches('/')))
-        .header(
-            "content-type",
-            format!("multipart/form-data; boundary={boundary}"),
-        )
-        .send(&body[..])?;
-    if !response.status().is_success() {
-        bail!("the OCR server answered {}", response.status());
-    }
-    Ok(response
-        .body_mut()
-        .with_config()
-        .limit(MAX_ANSWER)
-        .read_json()?)
-}
-
-fn random() -> Result<[u8; 16]> {
-    let mut bytes = [0; 16];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
-        .map_err(|_| anyhow::anyhow!("no random numbers"))?;
-    Ok(bytes)
 }
 
 type Locks = Mutex<HashMap<String, Arc<Mutex<()>>>>;

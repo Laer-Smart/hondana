@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-hondana is a self-hosted replacement for the Manatan reader, written in Rust.
+hondana is a self-hosted replacement for the Manatan reader, written in Rust. Manatan is gone:
+the app talks to Suwayomi-Server, local files and Google Lens.
 
 The goal is to replace daily use of Manatan. Web only, and it must work well on a phone:
 no desktop or mobile apps, and no feature just because Manatan has it.
@@ -57,9 +58,9 @@ or `scripts/check.sh` whose message names the fix, else a test, and only then a 
 - `src/store.rs` SQLite storage, review queue, FSRS scheduling
 - `src/render.rs` card fields to sanitised HTML. Imported content is untrusted
 - `src/ai/` agent page explanation, photo cards, speech, MCP server. Pictures and agent output are untrusted
-- `src/manatan.rs` import through Manatan's local API, read only
+- `src/manatan.rs`, `src/library/manatan.rs` import through Manatan's local API, read only: kept only for people moving away from Manatan (`hondana import manatan`, `hondana import library`)
 - `src/web.rs`, `src/web/` HTTP server and the pages, embedded in the binary
 - `src/read.rs`, `docs/reader.md` the word-tapping reader: design and API
 - `src/library.rs`, `src/library/` manga library and reader: local files and Suwayomi-Server
-- `src/anime.rs`, `src/anime/` player: local files and Manatan; subtitles and source answers are untrusted
+- `src/anime.rs`, `src/anime/` player: local files; subtitles and source answers are untrusted
 - `src/dictionary/` Yomitan import, lookup, deinflection

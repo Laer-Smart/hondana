@@ -5,8 +5,9 @@
 A self-hosted app for learning Japanese by reading. No account, no hosted service: your books,
 cards and review history stay on your own machine.
 
-The goal is to replace [Manatan](https://github.com/KolbyML/Manatan) for daily use, as a web app
-that works well on a phone.
+hondana replaces [Manatan](https://github.com/KolbyML/Manatan) for daily use, as a web app
+that works well on a phone. It no longer talks to a running Manatan: manga come from your own
+files and from Suwayomi-Server. Two commands are kept for moving away from Manatan, described below.
 hondana is a separate project and is not affiliated with Manatan.
 
 **Early days.** Today it imports flashcards, lets you review them, reads manga with every word on
@@ -41,8 +42,8 @@ The binaries are not signed. macOS blocks a downloaded one until you run
 HONDANA_PASSWORD=something-long docker compose up -d --build   # http://127.0.0.1:4600
 ```
 
-Sign in with any user name and that password. Cards are kept in the `data` volume. To import
-from a Manatan running on the same computer (on Linux it has to listen on the Docker network
+Sign in with any user name and that password. Cards are kept in the `data` volume. To move your
+cards over from a Manatan running on the same computer (on Linux it has to listen on the Docker network
 too, not only on 127.0.0.1):
 
 ```
@@ -56,7 +57,8 @@ cargo run --release -- import manatan http://127.0.0.1:4567   # copy cards from 
 cargo run --release -- serve                                  # http://127.0.0.1:4600
 ```
 
-The import only reads from Manatan. It copies decks, cards, pictures, audio and the current
+`import manatan` is for moving away from Manatan. It only reads from it, and the app itself
+never talks to a Manatan. It copies decks, cards, pictures, audio and the current
 schedule (the interval of each card stands in for its FSRS stability; past reviews are not
 copied). Run it again to pick up new cards: cards you have reviewed in hondana keep their
 schedule.
@@ -156,9 +158,7 @@ hondana takes the text from the first of these that applies:
 1. A [Mokuro](https://github.com/kha-white/mokuro) file beside a manga of your own, with the
    volume's name (`manga/A Series/Volume 1.mokuro` for `Volume 1/` or `Volume 1.cbz`). It is
    read on your machine.
-2. A Manatan at `HONDANA_MANATAN`, if set. It is asked for its `lens` engine, so the picture
-   still goes to Google, and `HONDANA_LENS` does not change that.
-3. Google Lens directly, if `HONDANA_LENS=on`. JPEG, PNG and WebP pages only.
+2. Google Lens directly, if `HONDANA_LENS=on`. JPEG, PNG and WebP pages only.
 
 Each page is recognised once and kept.
 
@@ -189,6 +189,8 @@ add repositories you trust. This needs a Suwayomi new enough to have extension s
 
 ### Moving from Manatan to Suwayomi
 
+This command is for moving away from Manatan; nothing else in hondana reads from one.
+
 ```sh
 hondana import library http://127.0.0.1:4567 http://127.0.0.1:4568           # what would happen
 hondana import library http://127.0.0.1:4567 http://127.0.0.1:4568 --apply   # do it
@@ -213,10 +215,6 @@ and sign-in.
   not moved either.
 - For manga in Suwayomi's Local source, copy the folders into it first.
 
-While you move over from Manatan, set `HONDANA_MANATAN=http://127.0.0.1:4567` to read the manga
-you follow there and add new ones. Chapters and progress stay in Manatan. With both servers set,
-**Extensions** manages Suwayomi's; without `HONDANA_SUWAYOMI`, it manages Manatan's.
-
 The cover of an online manga is saved in `covers/` in the data folder the first time it loads, so
 it stays when the source's link to it expires. Refreshing a manga fetches its cover again.
 
@@ -226,8 +224,6 @@ Agents do the same over HTTP: `GET /api/library/sources`, `POST /api/library/sea
 `GET /api/library/extensions`, `POST /api/library/extensions`
 (`{"action": "install" | "update" | "uninstall", "id"}` or `{"action": "refresh"}`) and
 `POST /api/library/repos` (`{"url", "add"}`). Refresh after adding or removing a repository.
-
-The same Manatan recognises the text on a page (see "Text on the page" above).
 
 ## Anime
 
@@ -239,9 +235,8 @@ anime/A Series/Episode 1.mp4
 anime/A Series/Episode 1.ja.srt    or .vtt, .ass; UTF-8 or UTF-16
 ```
 
-MP4 and WebM play; hondana converts nothing, so MKV does not. With `HONDANA_MANATAN`, anime kept
-there is listed too, and plays when its source gives a plain video file (not HLS or DASH). Agents
-use the API described at the top of `src/anime.rs`.
+MP4 and WebM play; hondana converts nothing, so MKV does not. Agents use the API described at the
+top of `src/anime.rs`.
 
 ## Roadmap
 
@@ -260,8 +255,7 @@ In the order needed to stop using Manatan:
 
 ## Running it on a server
 
-`deploy/` has systemd units: `hondana.service` serves the app, and `hondana-import.timer` copies
-new cards from a Manatan on the same machine while you still use it. Cards deleted in Manatan stay.
+`deploy/hondana.service` is a systemd unit that serves the app.
 
 ## License
 
