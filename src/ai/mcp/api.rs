@@ -39,17 +39,25 @@ fn ask(env: &Env, method: Method, path: &str, body: Option<&Value>) -> Result<Va
             .body(Body::from(body.to_string())),
         None => request.body(Body::empty()),
     }?;
-    // Routes move their work to blocking threads, so they need a runtime to run in.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .context("cannot start")?;
-    let (status, bytes) = runtime.block_on(async {
-        let response = router.oneshot(request).await.expect("routes do not fail");
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), MAX_ANSWER).await;
-        (status, bytes)
-    });
+    // Routes move their work to blocking threads, so they need a runtime to run in. A thread
+    // of their own, because this one may already belong to a runtime, which cannot be nested.
+    let (status, bytes) = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .context("cannot start")?;
+                Ok::<_, anyhow::Error>(runtime.block_on(async {
+                    let response = router.oneshot(request).await.expect("routes do not fail");
+                    let status = response.status();
+                    let bytes = axum::body::to_bytes(response.into_body(), MAX_ANSWER).await;
+                    (status, bytes)
+                }))
+            })
+            .join()
+            .map_err(|_| anyhow::anyhow!("the request failed"))?
+    })?;
     let bytes = bytes.context("the answer is too large")?;
     if !status.is_success() {
         let text = String::from_utf8_lossy(&bytes);

@@ -1115,6 +1115,15 @@ mod tests {
         assert_eq!(store.decks(Utc::now()).unwrap()[0].name, "Anime");
     }
 
+    /// `hondana mcp` is started from inside a runtime, which cannot be nested.
+    #[tokio::test]
+    async fn tools_work_inside_a_runtime() {
+        let dir = Folder::new();
+        local_manga(&dir.0);
+        let out = exchange(&dir.0, &[call_tool(1, "list_manga", json!({}))]);
+        assert_eq!(out[0]["result"]["isError"], false, "{}", out[0]);
+    }
+
     #[test]
     fn a_picture_can_be_explained() {
         let dir = Folder::new();
