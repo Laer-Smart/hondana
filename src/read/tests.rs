@@ -22,6 +22,26 @@ struct Fakes {
 
 static FAKES: LazyLock<Mutex<HashMap<PathBuf, Fakes>>> = LazyLock::new(Mutex::default);
 
+/// Made-up recognition, word cutting and agent for a folder, for tests of other modules that
+/// drive the reader. They end with the guard.
+pub(crate) struct Fake(PathBuf);
+
+pub(crate) fn fake_reader(data: &Path) -> Fake {
+    let fakes = Fakes {
+        ocr: Some(Arc::new(Ocr::default())),
+        voicevox: None,
+        agent: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-agent.sh").into()),
+    };
+    FAKES.lock().unwrap().insert(data.to_owned(), fakes);
+    Fake(data.to_owned())
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        FAKES.lock().unwrap().remove(&self.0);
+    }
+}
+
 pub(super) fn voicevox(data: &Path) -> Option<String> {
     FAKES
         .lock()

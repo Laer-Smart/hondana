@@ -19,6 +19,7 @@ mod api;
 #[cfg(test)]
 mod fake;
 mod manga;
+mod reader;
 
 use super::{Options, Settings, pages};
 use crate::store::{NewCard, Schedule, Store};
@@ -198,7 +199,7 @@ fn tools() -> Value {
             &["path"],
         ),
     ]);
-    let more = manga::tools();
+    let more = [manga::tools(), reader::tools()].concat();
     tools.as_array_mut().expect("a list").extend(more);
     tools
 }
@@ -492,7 +493,12 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
         }
         "read_novel" => read_novel(data, arguments(args)?),
         "explain_image" => explain(data, settings, arguments(args)?, cancel),
-        _ => manga::call(&(data, settings), name, args).unwrap_or_else(|| bail!("unknown tool")),
+        _ => {
+            let env = (data, settings);
+            manga::call(&env, name, args.clone())
+                .or_else(|| reader::call(&env, name, args))
+                .unwrap_or_else(|| bail!("unknown tool"))
+        }
     })();
     match result {
         Ok(value) => json!({
@@ -731,7 +737,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 22);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 28);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");
@@ -933,6 +939,102 @@ mod tests {
         assert_eq!(out[14]["result"]["isError"], true);
         assert_eq!(server.lock().unwrap().repos.len(), 2);
         assert!(server.lock().unwrap().installed);
+    }
+
+    #[test]
+    fn a_manga_page_can_be_read_and_its_words_saved() {
+        let dir = Folder::new();
+        let chapter = dir.0.join("manga/Made-up Local/1");
+        std::fs::create_dir_all(&chapter).unwrap();
+        let mut png = Vec::new();
+        image::RgbImage::new(700, 1000)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        std::fs::write(chapter.join("001.png"), png).unwrap();
+        let _fakes = crate::read::tests::fake_reader(&dir.0);
+        let at = json!({ "manga": "l:Made-up Local", "chapter": "1", "page": 0 });
+        let with = |extra: Value| {
+            let mut all = at.clone();
+            all.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            all
+        };
+        let out = exchange(
+            &dir.0,
+            &[
+                call_tool(1, "read_manga_page", at.clone()),
+                call_tool(
+                    2,
+                    "save_word_card",
+                    with(json!({ "bubble": 0, "token": 1 })),
+                ),
+                call_tool(
+                    3,
+                    "save_word_card",
+                    with(json!({ "bubble": 0, "token": 1 })),
+                ),
+                call_tool(
+                    4,
+                    "save_word_card",
+                    with(json!({ "bubble": 0, "token": 1, "text": "other" })),
+                ),
+                call_tool(5, "save_sentence_card", with(json!({ "bubble": 0 }))),
+                call_tool(6, "save_sentence_card", with(json!({ "bubble": 7 }))),
+                call_tool(7, "read_manga_page", at.clone()),
+                call_tool(
+                    8,
+                    "reading_recap",
+                    json!({ "manga": "l:Made-up Local", "chapter": "1" }),
+                ),
+                call_tool(9, "reading_stats", json!({})),
+                call_tool(10, "read_manga_page", with(json!({ "chapter": "9" }))),
+                call_tool(
+                    11,
+                    "mark_word",
+                    json!({ "term": "本", "reading": "ほん", "status": "known" }),
+                ),
+                call_tool(13, "mark_word", json!({ "term": "本", "status": "maybe" })),
+                call_tool(12, "read_manga_page", at.clone()),
+            ],
+        );
+        let result = |n: usize| &out[n]["result"]["structuredContent"];
+        let words = &result(0)["bubbles"][0]["words"];
+        assert_eq!(result(0)["state"], "ready", "{}", out[0]);
+        assert_eq!(result(0)["bubbles"][0]["text"], "懐かしい本は。");
+        assert_eq!(words.as_array().unwrap().len(), 2, "only words to learn");
+        assert_eq!(
+            (words[1]["term"].clone(), words[1]["token"].clone()),
+            ("本".into(), 1.into())
+        );
+        assert_eq!(words[1]["status"], "new");
+        assert!(result(0).to_string().len() < 3000, "no boxes or ruby");
+        assert_eq!(result(1)["status"], "learning", "{}", out[1]);
+        assert_eq!(result(1)["existed"], false);
+        assert_eq!(result(2)["existed"], true);
+        assert_eq!(out[3]["result"]["isError"], true);
+        assert!(
+            out[3]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("changed")
+        );
+        assert_eq!(result(4)["existed"], false);
+        assert_eq!(out[5]["result"]["isError"], true);
+        assert_eq!(result(6)["bubbles"][0]["saved_as_sentence_card"], true);
+        assert_eq!(result(6)["bubbles"][0]["words"][1]["status"], "learning");
+        assert_eq!(result(7)["pages"], 0);
+        assert_eq!(result(7)["collected"][0]["term"], "本");
+        assert_eq!(result(8)["totals"]["learning"], 2, "word and sentence");
+        assert_eq!(result(8)["today"]["collected"], 1);
+        assert_eq!(
+            result(9)["state"],
+            "unavailable",
+            "no such chapter, no picture"
+        );
+        assert_eq!(result(10)["status"], "known");
+        assert_eq!(result(12)["bubbles"][0]["words"][1]["status"], "known");
+        assert_eq!(out[11]["result"]["isError"], true);
     }
 
     #[test]
