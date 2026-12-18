@@ -911,12 +911,14 @@ impl Store {
         Ok(streak)
     }
 
-    /// Where each manga was last read, newest first.
+    /// Where each manga was last read, newest first. Manga named `m:` came from Manatan, which
+    /// is gone: their pages cannot be opened, so they are left out here (their reading still
+    /// counts in the days and the streak).
     pub fn recent(&self, limit: i64) -> Result<Vec<Recent>> {
         // SQLite takes the other columns from the row that has the MAX.
         let mut query = self.0.prepare(
             "SELECT manga, chapter, page, title, chapter_name, MAX(at) AS last FROM pages_read
-             GROUP BY manga ORDER BY last DESC LIMIT ?1",
+             WHERE manga NOT LIKE 'm:%' GROUP BY manga ORDER BY last DESC LIMIT ?1",
         )?;
         let rows = query
             .query_map([limit], |r| {
@@ -976,6 +978,26 @@ mod tests {
             suspended: false,
             schedule,
         }
+    }
+
+    #[test]
+    fn continue_reading_skips_manga_from_manatan() {
+        let store = store();
+        let now = Utc::now();
+        let at = |manga: &'static str| PageKey {
+            manga,
+            chapter: "1",
+            page: 0,
+        };
+        store
+            .record_read(at("s:5"), "New", "Ch 1", now - chrono::Duration::hours(2))
+            .unwrap();
+        store.record_read(at("m:123"), "Old", "Ch 9", now).unwrap();
+        let recent = store.recent(5).unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].m, "s:5");
+        assert_eq!(store.streak(now).unwrap(), 1);
+        assert_eq!(store.days(1, now).unwrap()[0].pages, 2);
     }
 
     #[test]
