@@ -7,6 +7,8 @@ and every word on the manga itself is a thing you can touch.
 - **Ink on the page.** Words sit under a thin highlighter mark where they are printed: blue is
   new to you, yellow is being learned, known words have none. The page gets cleaner as you
   learn. Clearing it is the reward.
+- **Tall pages scroll.** A page more than 2.5 times taller than wide (a webtoon strip) is fitted to
+  the width and scrolls; Space, ↓ and ↑ scroll it and turn the page at its ends. Other pages fit whole.
 - **Peek, don't leave.** Tap a word and a small card opens at once (a bottom sheet on a phone, a
   side panel on a wide screen): reading, meaning, the sentence, a voice. No loading: the whole
   page is analysed before you get to it, and the next pages are prepared ahead.

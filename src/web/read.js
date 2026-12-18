@@ -235,11 +235,27 @@ function restyle() {
   }
 }
 
+const STRIP = 2.5; // taller than this many times its width
+const inStrip = () => stage.classList.contains('tall-page');
+
+// Scrolls a strip by most of a screen. False when it is already at that end, so the caller turns the page.
+function roll(by) {
+  const end = by > 0 ? slide.scrollHeight - slide.clientHeight : 0;
+  if (!inStrip() || Math.abs(end - slide.scrollTop) < 2) return false;
+  slide.scrollTo({ top: slide.scrollTop + by, behavior: calm() ? 'auto' : 'smooth' });
+  return true;
+}
+
 function fit() {
   if (!shown) return;
   const { naturalWidth: w, naturalHeight: h } = shown.image;
   const margin = wide() ? 20 : 0;
-  const scale = Math.min((stage.clientWidth - margin * 2) / w, (stage.clientHeight - margin * 2) / h);
+  // A strip (a webtoon page, far taller than wide) is fitted to the width and scrolled, so the
+  // print stays readable. Every other page is fitted whole, as before.
+  const strip = h > w * STRIP;
+  stage.classList.toggle('tall-page', strip);
+  const across = Math.min(stage.clientWidth - margin * 2, strip && wide() ? 760 : Infinity);
+  const scale = strip ? across / w : Math.min(across / w, (stage.clientHeight - margin * 2) / h);
   shown.node.style.width = w * scale + 'px';
   shown.node.style.height = h * scale + 'px';
 }
@@ -249,7 +265,16 @@ function lift() {
   if (!shown) return;
   let up = 0;
   const data = analysis.get(shown.index)?.data;
-  if (selected && data && !wide() && !zoomed()) {
+  if (selected && data && inStrip() && !wide() && !zoomed()) {
+    // The strip scrolls, so bring the word above the card instead of sliding the page.
+    const b = data.bubbles[selected.bubble];
+    const box = selected.token === null ? b.box : b.tokens[selected.token].boxes[0] || b.box;
+    const r = shown.image.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    const low = r.top + (box[1] + box[3]) * r.height - s.top;
+    const free = stage.clientHeight - sheet.offsetHeight - 20;
+    if (low > free) slide.scrollBy({ top: low - free });
+  }
+  else if (selected && data && !wide() && !zoomed()) {
     const b = data.bubbles[selected.bubble];
     const box = selected.token === null ? b.box : b.tokens[selected.token].boxes[0] || b.box;
     const height = shown.node.offsetHeight;
@@ -293,6 +318,8 @@ function turnTo(to, direction = 0) {
     slide.style.transform = '';
     slide.replaceChildren(node);
     fit();
+    // A strip opens at its top, or at its end when coming back to it.
+    slide.scrollTop = inStrip() && direction < 0 ? slide.scrollHeight : 0;
     if (analysis.get(target)?.data) drawInk(false);
     tally();
     drawExplain();
@@ -408,7 +435,7 @@ function showKeys() {
   toggleSettings(false);
   const box = $('keys');
   const rows = [
-    [['←', 'Space'], 'Next page'], [['→'], 'Previous page'], [['Tab'], 'Next marked word'],
+    [['←', 'Space'], 'Next page'], [['→'], 'Previous page'], [['↓', '↑'], 'Scroll a tall page'], [['Tab'], 'Next marked word'],
     [['Enter'], 'Move into the word card'], [['R'], 'Uncover reading and meaning'],
     [['K'], 'Know it'], [['S'], 'Save'], [['L'], 'Listen'], [['Esc'], 'Close'], [['?'], 'This list'],
   ];
@@ -1116,6 +1143,8 @@ document.addEventListener('keydown', e => {
     if (!step(e.shiftKey ? -1 : 1)) return;
   } else if (k === 'Enter' && at === sheet) sheet.querySelector('.meaning, .say')?.focus();
   else if ((k === 'ArrowLeft' || k === 'ArrowRight') && at !== slider) (k === 'ArrowLeft' ? forward : backward)();
+  else if (inStrip() && sheet.hidden && !onControl && ((k === ' ' && !e.shiftKey) || k === 'ArrowDown' || k === 'PageDown')) roll(slide.clientHeight * .85) || forward();
+  else if (inStrip() && sheet.hidden && !onControl && (k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey))) roll(-slide.clientHeight * .85) || backward();
   else if (k === ' ' && !onControl) sheet.hidden ? forward() : reveal();
   else if (k === 'r') reveal();
   else if (k === 'k') know();
