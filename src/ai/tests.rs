@@ -37,6 +37,7 @@ pub fn settings() -> Settings {
         timeout: Duration::from_secs(20),
         voicevox: None,
         speaker: 2,
+        suwayomi: None,
     }
 }
 

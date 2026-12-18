@@ -214,14 +214,9 @@ fn text(kind: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
-pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -> Result<()> {
-    let app = Arc::new(App {
-        store: Mutex::new(Store::open(&dir)?),
-        data: dir.clone(),
-        media: dir.join("media"),
-        password,
-    });
-    let router = Router::new()
+/// Every page and API route, without the sign-in guard.
+pub(crate) fn routes(suwayomi: Option<&str>) -> Router<Shared> {
+    Router::new()
         .route(
             "/",
             get(|| async { text("text/html; charset=utf-8", include_str!("web/index.html")) }),
@@ -290,13 +285,33 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
         .merge(crate::cards_api::router())
         .merge(crate::dictionary::router())
         .merge(crate::gate::router())
-        .merge(crate::library::router())
+        .merge(crate::library::router(suwayomi))
         .merge(crate::novels::router())
         .merge(crate::progress::router())
         .merge(crate::read::router())
         .merge(crate::words::router())
         .merge(crate::ai::router())
         .merge(crate::anime::router())
+}
+
+fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
+    Ok(Arc::new(App {
+        store: Mutex::new(Store::open(dir)?),
+        data: dir.to_owned(),
+        media: dir.join("media"),
+        password,
+    }))
+}
+
+/// The app as the agent server in `ai::mcp` runs it: in this process, with no sign-in, as it
+/// has the data folder anyway.
+pub(crate) fn local(dir: &std::path::Path, suwayomi: Option<&str>) -> Result<Router> {
+    Ok(routes(suwayomi).with_state(open(dir, None)?))
+}
+
+pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -> Result<()> {
+    let app = open(&dir, password)?;
+    let router = routes(crate::library::address().as_deref())
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(listen).await?;

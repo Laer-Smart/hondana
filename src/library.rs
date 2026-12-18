@@ -691,19 +691,21 @@ fn routes(source: Option<Suwayomi>) -> Router<Shared> {
         .layer(Extension(Arc::new(source)))
 }
 
-pub fn router() -> Router<Shared> {
-    let source = std::env::var("HONDANA_SUWAYOMI")
+/// The address of the Suwayomi-Server, if one is set.
+pub(crate) fn address() -> Option<String> {
+    std::env::var("HONDANA_SUWAYOMI")
         .ok()
         .filter(|url| !url.is_empty())
-        .and_then(|url| {
-            let source = Suwayomi::new(&url);
-            if source.is_none() {
-                eprintln!(
-                    "HONDANA_SUWAYOMI is not an http or https address; online sources are off"
-                );
-            }
-            source
-        });
+}
+
+pub fn router(address: Option<&str>) -> Router<Shared> {
+    let source = address.and_then(|url| {
+        let source = Suwayomi::new(url);
+        if source.is_none() {
+            eprintln!("HONDANA_SUWAYOMI is not an http or https address; online sources are off");
+        }
+        source
+    });
     routes(source)
 }
 
