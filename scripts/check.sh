@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # The repository is public: no home network addresses, home folders or private keys.
-if git grep -nIE '(^|[^0-9.])(192\.168|10\.[0-9]+)\.[0-9]+\.[0-9]+|/Users/[a-z]|BEGIN [A-Z ]*PRIVATE KEY' -- . ':!scripts/check.sh'; then
+if git grep -nIE '(^|[^0-9.])(192\.168|10\.[0-9]+)\.[0-9]+\.[0-9]+|/Users/[a-z]|BEGIN [A-Z ]*PRIVATE KEY' -- . ':!scripts/check.sh' ':!deploy/miwayomi.sh'; then
   echo "check: the lines above do not belong in a public repository" >&2
   exit 1
 fi

@@ -259,7 +259,8 @@ API of 0.2.9), a server you install and run yourself that runs Aniyomi anime ext
 `HONDANA_MIWAYOMI` at it, such as `http://127.0.0.1:4567`. In the Anime tab, **Add anime** lists
 its sources; under **Extensions** you add a repository link and install or remove extensions.
 hondana ships with no repository and suggests none. Extensions run code on the miwayomi server, so
-only add repositories you trust. Series you have started are listed under "Watching online".
+only add repositories you trust. `deploy/miwayomi.sh` and `deploy/miwayomi.service` run it in a
+container that cannot reach your machine or your home network. Series you have started are listed under "Watching online".
 
 For now online episodes have no subtitles, and only direct MP4 and WebM videos play: not HLS
 (`.m3u8`), DASH or torrents. hondana fetches the video itself and passes it to the browser, only

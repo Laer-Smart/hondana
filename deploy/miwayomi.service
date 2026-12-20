@@ -1,0 +1,12 @@
+[Unit]
+Description=miwayomi in a fenced container, for hondana's online anime
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/miwayomi.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
