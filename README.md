@@ -107,6 +107,7 @@ dictionaries and pictures inside dictionaries are not supported yet.
 | `HONDANA_PASSWORD` | Password (any user name). Required to listen beyond this machine | none |
 | `HONDANA_LENS` | `on` to send page pictures to Google Lens to recognise their text | off |
 | `HONDANA_SUWAYOMI` | Address of a Suwayomi-Server, such as `http://127.0.0.1:4567` | none |
+| `HONDANA_MIWAYOMI` | Address of a miwayomi server, for online anime | none |
 
 The password is sent with HTTP basic authentication, so put HTTPS in front (Caddy, a tunnel)
 before using it over a network.
@@ -139,6 +140,7 @@ The server is its own process and reads its own environment, so give it `HONDANA
 (and `HONDANA_VOICEVOX` for sound on cards) when the web app has them:
 `claude mcp add hondana --env HONDANA_DATA=/path/to/data --env HONDANA_SUWAYOMI=http://127.0.0.1:4567 -- hondana mcp`.
 Without it the online-source tools answer "set HONDANA_SUWAYOMI"; local manga and anime still work.
+Online anime tools likewise need `HONDANA_MIWAYOMI`.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -251,6 +253,17 @@ anime/A Series/Episode 1.ja.srt    or .vtt, .ass; UTF-8 or UTF-16
 
 MP4 and WebM play; hondana converts nothing, so MKV does not. Agents use the API described at the
 top of `src/anime.rs`.
+
+**Online sources** come from [miwayomi](https://github.com/miwayomi/miwayomi) (tried against the
+API of 0.2.9), a server you install and run yourself that runs Aniyomi anime extensions. Point
+`HONDANA_MIWAYOMI` at it, such as `http://127.0.0.1:4567`. In the Anime tab, **Add anime** lists
+its sources; under **Extensions** you add a repository link and install or remove extensions.
+hondana ships with no repository and suggests none. Extensions run code on the miwayomi server, so
+only add repositories you trust. Series you have started are listed under "Watching online".
+
+For now online episodes have no subtitles, and only direct MP4 and WebM videos play: not HLS
+(`.m3u8`), DASH or torrents. hondana fetches the video itself and passes it to the browser, only
+from public internet addresses, so a video host on your own network is refused.
 
 ## Roadmap
 

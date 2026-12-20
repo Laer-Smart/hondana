@@ -4,28 +4,46 @@
 //! file).
 //! Nothing is converted: a file the browser cannot play is listed with the reason.
 //!
+//! Online series (keys `o:<number>`, episodes numbers) come from the extensions of a miwayomi
+//! server at `HONDANA_MIWAYOMI`; see `online`. They have no subtitles.
+//!
 //! API, for the page and for agents:
-//! - `GET /api/anime` → `{series: [{key, title}]}`
+//! - `GET /api/anime` → `{series: [{key, title}], online, watching: [{key, title, cover}]}`;
+//!   `watching` are the online series with a place kept
 //! - `GET /api/anime/episodes?s=` → `{title, episodes: [{id, name, position, watched}]}`
 //! - `GET /api/anime/episode?s=&e=` → `{title, name, video, problem, subtitles: [name],
-//!   position, prev, next}`; `video` is the address to play, or null with the `problem`
+//!   position, prev, next}`; `video` is the address to play, or null with the `problem`. An
+//!   online episode also has `online`, `qualities: [name]` and `quality`, chosen with `&q=`
 //! - `GET /api/anime/lines?s=&e=[&t=]` → `{lines: [{start, end, text}]}` of subtitle `t`, the position in the episode's
 //!   `subtitles` list (0 is the first)
 //! - `GET /api/anime/words?s=&e=&t=&n=` → `{words: [{text, term, reading, gloss, status}]}`
 //!   of line `n`
 //! - `POST /api/anime/collect {s, e, t, n, token}` → as `/api/read/collect`
 //! - `POST /api/anime/progress {s, e, position, watched}`
+//! - `GET /api/anime/sources` → `{sources: [{id, name, lang}]}`
+//! - `POST /api/anime/search {source, query, page}` → `{series: [{key, title, cover}], more}`
+//! - `GET /api/anime/cover?s=` the picture of an online series
+//! - `GET /api/anime/extensions` → `{repos, extensions, error}`;
+//!   `POST` it `{action: "install" | "uninstall", id}`
+//! - `POST /api/anime/repos {url, add}`
 //!
 //! Word status is set with `POST /api/read/word`.
 
+#[cfg(test)]
+pub(crate) mod fake;
+mod fetch;
 mod local;
+mod miwayomi;
+mod online;
 mod subtitles;
+#[cfg(test)]
+mod tests;
 
 use std::io::{Read, SeekFrom};
 use std::path::PathBuf;
 
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -40,6 +58,7 @@ use crate::cards_api;
 use crate::read::line;
 use crate::store::PageKey;
 use crate::web::{Failure, Shared};
+use online::Online;
 
 const DECK: (&str, &str) = ("Anime", "anime");
 
@@ -65,13 +84,21 @@ async fn blocking(work: impl FnOnce() -> anyhow::Result<Response> + Send + 'stat
     Ok(tokio::task::spawn_blocking(work).await??)
 }
 
-async fn list(State(app): State<Shared>) -> Reply {
+async fn list(State(app): State<Shared>, Extension(source): Extension<Online>) -> Reply {
     blocking(move || {
         let found: Vec<_> = local::series(&app.data)
             .into_iter()
             .map(|name| json!({ "key": format!("l:{name}"), "title": name }))
             .collect();
-        Ok(Json(json!({ "series": found })).into_response())
+        let watching = if source.is_set() {
+            online::watching(&app.data)?
+        } else {
+            Vec::new()
+        };
+        Ok(
+            Json(json!({ "series": found, "online": source.is_set(), "watching": watching }))
+                .into_response(),
+        )
     })
     .await
 }
@@ -109,9 +136,18 @@ struct Which {
     /// Which line of it.
     #[serde(default)]
     n: usize,
+    /// Which video of an online episode.
+    q: Option<usize>,
 }
 
-async fn episodes(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
+async fn episodes(
+    State(app): State<Shared>,
+    Extension(source): Extension<Online>,
+    Query(which): Query<Which>,
+) -> Reply {
+    if online::id(&which.s).is_some() {
+        return online::episodes(app, source, which.s).await;
+    }
     blocking(move || {
         let found = match listing(&app, &which.s) {
             Ok(found) => found,
@@ -158,7 +194,14 @@ fn lines(app: &Shared, which: &Which) -> Result<Vec<subtitles::Line>, Response> 
     })
 }
 
-async fn episode(State(app): State<Shared>, Query(which): Query<Which>) -> Reply {
+async fn episode(
+    State(app): State<Shared>,
+    Extension(source): Extension<Online>,
+    Query(which): Query<Which>,
+) -> Reply {
+    if online::id(&which.s).is_some() {
+        return online::episode(app, source, which).await;
+    }
     blocking(move || {
         let found = match listing(&app, &which.s) {
             Ok(found) => found,
@@ -249,6 +292,7 @@ async fn collect(State(app): State<Shared>, Json(c): Json<Collect>) -> Reply {
             e: c.e,
             t: c.t,
             n: c.n,
+            q: None,
         };
         let lines = match lines(&app, &which) {
             Ok(lines) => lines,
@@ -279,7 +323,7 @@ struct Progress {
 }
 
 async fn progress(State(app): State<Shared>, Json(p): Json<Progress>) -> Reply {
-    let valid = series(&p.s).is_some()
+    let valid = (series(&p.s).is_some() || online::id(&p.s).is_some())
         && !p.e.is_empty()
         && p.e.len() <= 255
         && p.position.is_finite()
@@ -288,6 +332,9 @@ async fn progress(State(app): State<Shared>, Json(p): Json<Progress>) -> Reply {
         return Ok(refuse(StatusCode::BAD_REQUEST, "bad position"));
     }
     blocking(move || {
+        if online::id(&p.s).is_some() && !online::known(&app.data, &p.s, &p.e)? {
+            return Ok(missing());
+        }
         let place = local::Place {
             position: p.position,
             watched: p.watched,
@@ -368,7 +415,15 @@ async fn file(path: PathBuf, kind: &'static str, headers: &HeaderMap) -> Reply {
     ))
 }
 
-async fn video(State(app): State<Shared>, Query(which): Query<Which>, headers: HeaderMap) -> Reply {
+async fn video(
+    State(app): State<Shared>,
+    Extension(source): Extension<Online>,
+    Query(which): Query<Which>,
+    headers: HeaderMap,
+) -> Reply {
+    if online::id(&which.s).is_some() {
+        return online::video(app, source, which, headers).await;
+    }
     let Some(name) = series(&which.s) else {
         return Ok(missing());
     };
@@ -385,8 +440,19 @@ fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], body)
 }
 
-pub fn router() -> Router<Shared> {
-    Router::new()
+/// The address of the miwayomi server, if one is set.
+pub(crate) fn address() -> Option<String> {
+    std::env::var("HONDANA_MIWAYOMI")
+        .ok()
+        .filter(|url| !url.is_empty())
+}
+
+pub fn router(miwayomi: Option<&str>) -> Router<Shared> {
+    routes(online::Service::new(miwayomi, fetch::Fetcher::public()))
+}
+
+fn routes(source: Online) -> Router<Shared> {
+    online::routes()
         .route(
             "/watch",
             get(|| async { page("text/html; charset=utf-8", include_str!("web/watch.html")) }),
@@ -408,4 +474,5 @@ pub fn router() -> Router<Shared> {
         .route("/api/anime/collect", post(collect))
         .route("/api/anime/progress", post(progress))
         .route_layer(middleware::from_fn(cards_api::same_site))
+        .layer(Extension(source))
 }

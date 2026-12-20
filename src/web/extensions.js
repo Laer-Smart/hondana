@@ -1,8 +1,12 @@
-// Extension repositories and extensions (#extensions), of Suwayomi. Loaded before
-// library.js, whose helpers it uses when called. Names and links come from strangers: text only.
+// Extension repositories and extensions: of Suwayomi (#extensions) and of miwayomi
+// (#anime-extensions). Loaded before library.js, whose helpers it uses when called.
+// Names and links come from strangers: text only.
 const SHOWN = 100; // extensions drawn at a time
 
-async function extensions(current) {
+const MANGA_EXTENSIONS = { api: (path, body) => api(path, body), back: '#add', draw: c => extensions(c) };
+
+async function extensions(current, params, of = MANGA_EXTENSIONS) {
+  const api = of.api;
   const found = await api('/extensions');
   if (!current()) return;
   const failure = note('', 'error');
@@ -17,7 +21,7 @@ async function extensions(current) {
     said.textContent = 'Working…';
     return api(path, body)
       .then(() => path === '/repos' && api('/extensions', { action: 'refresh' }))
-      .then(() => current() && extensions(current))
+      .then(() => current() && of.draw(current))
       .catch(e => {
         button.disabled = false;
         said.textContent = '';
@@ -72,10 +76,10 @@ async function extensions(current) {
   draw();
 
   main.replaceChildren(
-    back('#add', 'Sources'),
+    back(of.back, 'Sources'),
     el('div', { className: 'titlebar' }, el('h1', { textContent: 'Extensions' }),
-      act('Check for updates', '/extensions', { action: 'refresh' })),
-    failure, said,
+      of === MANGA_EXTENSIONS ? act('Check for updates', '/extensions', { action: 'refresh' }) : ''),
+    failure, said, found.error ? note(found.error, 'error') : '',
     el('h2', { textContent: 'Repositories' }),
     note('Extensions come from repositories that you add. They run code on your ' + found.server + ', so only add ones you trust.'),
     repos, form,

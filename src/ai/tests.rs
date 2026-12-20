@@ -38,6 +38,7 @@ pub fn settings() -> Settings {
         voicevox: None,
         speaker: 2,
         suwayomi: None,
+        miwayomi: None,
     }
 }
 

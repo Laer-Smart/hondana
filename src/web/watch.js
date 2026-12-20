@@ -24,6 +24,7 @@ async function api(path, body) {
 const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
 async function list() {
+  main.replaceChildren(note('Loading…'));
   const found = await api('api/anime/episodes?' + new URLSearchParams({ s: series }));
   document.title = found.title + ' · hondana';
   main.replaceChildren(
@@ -35,10 +36,11 @@ async function list() {
           el('span', { textContent: e.name }),
           e.watched ? el('span', { className: 'tag green', textContent: 'Watched' })
             : e.position > 1 ? el('span', { className: 'tag yellow', textContent: clock(e.position) }) : ''))))
-      : note('No video files in this folder.'));
+      : note(found.online ? 'The source lists no episodes.' : 'No video files in this folder.'));
 }
 
 async function play() {
+  if (series.startsWith('o:')) main.replaceChildren(note('Asking the source…'));
   const info = await api('api/anime/episode?' + new URLSearchParams({ s: series, e: episode }));
   document.title = info.name + ' · ' + info.title;
   const move = (id, text) => id == null ? el('span') : el('a', { className: 'button', href: address({ s: series, e: id }), textContent: text });
@@ -53,7 +55,15 @@ async function play() {
   const problem = note('', 'error');
   problem.hidden = true;
   const complain = text => { problem.textContent = text; problem.hidden = false; };
-  video.addEventListener('error', () => complain('This browser cannot play this video. The file may use a codec it does not know (such as HEVC or AC-3); hondana does not convert video.'));
+  video.addEventListener('error', async () => {
+    complain('This browser cannot play this video. The file may use a codec it does not know (such as HEVC or AC-3); hondana does not convert video.');
+    if (!info.online) return;
+    // An online video is relayed: hondana can say what the source did wrong.
+    const asked = video.src;
+    const r = await fetch(asked, { headers: { range: 'bytes=0-0' } }).catch(() => null);
+    const why = r && !r.ok && (await r.json().catch(() => ({}))).error;
+    if (why && video.src === asked) complain(why);
+  });
 
   let lines = [], track = 0, shown = '', looking = 0;
   const found = new Map(); // words of each line already asked for
@@ -174,7 +184,22 @@ async function play() {
 
   const controls = el('div', { className: 'controls' },
     button('‹ Line', () => jump(-1)), button('Repeat', () => jump(0)), button('Line ›', () => jump(1)), speed);
-  const parts = [...head, video, said, controls, problem];
+  // Online episodes have no subtitles, but may come in several qualities.
+  const parts = info.online ? [...head, video, el('div', { className: 'controls' }, speed), problem] : [...head, video, said, controls, problem];
+  if (info.online && info.qualities.length > 1) {
+    const quality = el('select', { ariaLabel: 'Quality' }, ...info.qualities.map((name, i) => el('option', { value: i, textContent: name || 'Video ' + (i + 1) })));
+    quality.value = info.quality;
+    quality.onchange = () => {
+      const at = video.currentTime, playing = !video.paused;
+      problem.hidden = true;
+      video.src = info.video.replace(/q=\d+$/, 'q=' + quality.value);
+      video.addEventListener('loadedmetadata', () => {
+        video.currentTime = at;
+        if (playing) video.play();
+      }, { once: true });
+    };
+    parts[parts.indexOf(problem) - 1].prepend(quality);
+  }
 
   async function load() {
     found.clear();
@@ -197,7 +222,7 @@ async function play() {
   parts.push(moves);
   main.replaceChildren(...parts);
   if (info.subtitles.length) load();
-  else complain('No subtitles. Put a .srt, .vtt or .ass file with the same name beside the video.');
+  else if (!info.online) complain('No subtitles. Put a .srt, .vtt or .ass file with the same name beside the video.');
 
   // Start where it was left, unless that was the very end.
   video.addEventListener('loadedmetadata', () => {

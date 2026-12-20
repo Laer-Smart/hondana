@@ -739,7 +739,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 35);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 40);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");
@@ -1178,5 +1178,63 @@ mod tests {
             self.1.drain(..n);
             Ok(n)
         }
+    }
+    #[test]
+    fn online_anime_can_be_searched_and_managed() {
+        let dir = Folder::new();
+        let (address, server) = crate::anime::fake::start();
+        server.lock().unwrap().videos =
+            json!([{ "videoUrl": "https://made.up/a.mp4", "videoTitle": "720p" }]);
+        let settings = Settings {
+            miwayomi: Some(format!("http://{address}")),
+            ..settings()
+        };
+        let source = "9007199254740993";
+        let out = exchange_with(
+            &dir.0,
+            &settings,
+            &[
+                call_tool(
+                    1,
+                    "change_anime_repository",
+                    json!({ "url": "https://repo.example/index.json", "action": "add" }),
+                ),
+                call_tool(2, "list_anime_extensions", json!({})),
+                call_tool(
+                    3,
+                    "change_anime_extension",
+                    json!({ "id": "made.up.anime", "action": "install" }),
+                ),
+                call_tool(4, "list_anime_sources", json!({ "query": "japanese" })),
+                call_tool(
+                    5,
+                    "search_anime",
+                    json!({ "source": source, "query": "one" }),
+                ),
+                call_tool(6, "anime_episodes", json!({ "series": "o:1" })),
+                call_tool(
+                    7,
+                    "anime_episode",
+                    json!({ "series": "o:1", "episode": "1" }),
+                ),
+                call_tool(
+                    8,
+                    "save_anime_progress",
+                    json!({ "series": "o:1", "episode": "1", "position": 12 }),
+                ),
+                call_tool(9, "list_anime", json!({})),
+            ],
+        );
+        let result = |n: usize| &out[n]["result"]["structuredContent"];
+        assert_eq!(result(1)["extensions"][0]["id"], "made.up.anime");
+        assert_eq!(result(2)["ok"], true);
+        assert_eq!(result(3)["sources"][0]["id"], source);
+        assert_eq!(result(4)["series"][0]["key"], "o:1");
+        assert_eq!(result(5)["episodes"][0]["name"], "Episode 1");
+        assert_eq!(result(6)["problem"], Value::Null);
+        assert!(result(6).get("video").is_none());
+        assert!(result(6).get("qualities").is_none());
+        assert_eq!(result(7)["ok"], true);
+        assert_eq!(result(8)["watching"][0]["key"], "o:1");
     }
 }

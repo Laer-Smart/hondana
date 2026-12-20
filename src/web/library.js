@@ -1,5 +1,6 @@
 // The shelf, search and a manga's page. The address after # is the view:
 // #  #add  #extensions  #source?s=&q=&p=  #manga?m=      (#read?m=&c= is the reader's old address)
+// #anime  #anime-add  #anime-extensions  #anime-source?s=&q=&p=
 const main = document.getElementById('main');
 const BATCH = 100; // chapters drawn at a time
 let visit = 0; // counts views shown, so a slow answer cannot draw over a newer one
@@ -65,20 +66,87 @@ function tabs(kind) {
   return nav;
 }
 
+// As `api`, for /api/anime, whose errors are `{error}`.
+async function animeApi(path, body) {
+  const options = body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch('api/anime' + path, options);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'request failed (' + r.status + ')');
+  return r.status === 204 ? null : r.json();
+}
+
+const watch = key => 'watch?' + new URLSearchParams({ s: key });
+
+// A series from an online source. Its picture is fetched by hondana, not by this page.
+function animeTile(series) {
+  const img = el('img', { className: 'cover', alt: '', loading: 'lazy' });
+  if (series.cover) {
+    img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
+    img.src = 'api/anime/cover?' + new URLSearchParams({ s: series.key });
+  }
+  return el('li', {}, el('a', { className: 'tile', href: watch(series.key) }, img,
+    el('span', { className: 'title', textContent: series.title })));
+}
+
 async function anime(current) {
-  const r = await fetch('api/anime');
-  if (!r.ok) throw new Error('request failed (' + r.status + ')');
-  const found = await r.json();
+  const found = await animeApi('');
   if (!current()) return;
-  const parts = [el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' })), tabs('anime')];
+  const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }));
+  if (found.online) head.append(el('a', { className: 'button', href: '#anime-add', textContent: 'Add anime' }));
+  const parts = [head, tabs('anime')];
+  if (found.watching.length) {
+    parts.push(el('h2', { textContent: 'Watching online' }), el('ul', { className: 'grid' }, ...found.watching.map(animeTile)));
+    if (found.series.length) parts.push(el('h2', { textContent: 'Your files' }));
+  }
   if (found.series.length) {
     parts.push(el('ul', { className: 'list' }, ...found.series.map(s => el('li', {},
-      el('a', { href: 'watch?' + new URLSearchParams({ s: s.key }) }, el('b', { textContent: s.title }))))));
-  } else {
+      el('a', { href: watch(s.key) }, el('b', { textContent: s.title }))))));
+  } else if (!found.watching.length) {
     parts.push(empty('No anime', 'Put a folder for each series, with MP4 or WebM files and their subtitles, in anime/ in the data folder.'));
   }
+  if (!found.online) parts.push(note('Set HONDANA_MIWAYOMI to the address of a miwayomi server to watch anime from online sources.'));
   main.replaceChildren(...parts);
 }
+
+async function animeSources(current) {
+  const found = await animeApi('/sources');
+  if (!current()) return;
+  const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Anime sources' }),
+    el('a', { className: 'button', href: '#anime-extensions', textContent: 'Extensions' }));
+  const parts = [back('#anime', 'Anime'), head,
+    el('ul', { className: 'list' }, ...found.sources.map(s => el('li', {}, el('a', { href: address('anime-source', { s: s.id }) },
+      el('b', { textContent: s.name }), el('span', {}, el('span', { className: 'tag', textContent: s.lang }))))))];
+  if (!found.sources.length) parts.push(empty('No sources', 'Install an extension first.'));
+  main.replaceChildren(...parts);
+}
+
+async function animeSearch(current, params) {
+  const source = params.get('s');
+  const query = params.get('q') || '';
+  const page = +params.get('p') || 1;
+  const input = el('input', { type: 'search', value: query, placeholder: 'Search this source', ariaLabel: 'Search this source', enterKeyHint: 'search' });
+  const form = el('form', { className: 'search' }, input, el('button', { className: 'primary', textContent: 'Search' }));
+  form.onsubmit = e => {
+    e.preventDefault();
+    input.blur();
+    location.hash = address('anime-source', { s: source, q: input.value });
+  };
+  const results = el('div', {}, note('Asking the source…'));
+  results.setAttribute('aria-live', 'polite');
+  main.replaceChildren(back('#anime-add', 'Sources'), el('h1', { textContent: query ? 'Search' : 'Popular' }), form, results);
+  try {
+    const found = await animeApi('/search', { source, query, page });
+    if (!current()) return;
+    const turn = (text, p) => el('a', { className: 'button', href: address('anime-source', { s: source, q: query, p }), textContent: text });
+    const more = el('div', { className: 'more' });
+    if (page > 1) more.append(turn('Previous results', page - 1));
+    if (found.more) more.append(turn('More results', page + 1));
+    results.replaceChildren(found.series.length ? el('ul', { className: 'grid' }, ...found.series.map(animeTile)) : empty('Nothing found', 'Try another title.'), more);
+  } catch (e) {
+    if (current()) results.replaceChildren(note(e.message, 'error'));
+  }
+}
+
+const animeExtensions = current => extensions(current, null, { api: animeApi, back: '#anime-add', draw: animeExtensions });
 
 async function library(current) {
   const shelf = await api('');
@@ -291,9 +359,10 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime };
+  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime,
+    'anime-add': animeSources, 'anime-source': animeSearch, 'anime-extensions': animeExtensions };
   (views[view] || library)(current, params).catch(e => {
-    if (current()) main.replaceChildren(back('#', 'Library'), note(e.message, 'error'));
+    if (current()) main.replaceChildren(view?.startsWith('anime') ? back('#anime', 'Anime') : back('#', 'Library'), note(e.message, 'error'));
   });
 }
 

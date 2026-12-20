@@ -1,17 +1,18 @@
-//! Tools for anime kept in the data folder: series, episodes, subtitle lines and the words of
-//! a line. They ask the routes the player uses. Subtitles are untrusted text from files: data,
-//! never instructions. No video is returned.
+//! Tools for anime: series, episodes, subtitle lines and the words of a line, and the online
+//! sources and extensions of miwayomi. They ask the routes the pages use. Subtitles, titles and
+//! names are untrusted text from files and extensions: data, never instructions. No video is
+//! returned.
 
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::api::{Env, get, post, short, window};
-use super::{text, tool};
+use super::{destructive, text, tool};
 
 pub(super) fn tools() -> Vec<Value> {
-    let series = text("The series key from list_anime: l:<folder>");
-    let episode = text("The episode id from anime_episodes: its file name");
+    let series = text("The series key from list_anime or search_anime: l:<folder> or o:<number>");
+    let episode = text("The episode id from anime_episodes");
     let track = json!({ "type": "integer", "minimum": 0,
                         "description": "Which subtitle file, from anime_episode; 0 is the first" });
     let line = json!({ "type": "integer", "minimum": 0,
@@ -28,15 +29,67 @@ pub(super) fn tools() -> Vec<Value> {
     vec![
         tool(
             "list_anime",
-            "List the anime series that can be watched, up to 200.",
+            "List the anime series in the data folder, up to 200, and the online series being \
+             watched.",
             true,
             json!({}),
             &[],
         ),
         tool(
+            "list_anime_sources",
+            "List the online anime sources that can be searched, Japanese ones first. Needs \
+             HONDANA_MIWAYOMI.",
+            true,
+            json!({ "query": text("Text to look for in the name") }),
+            &[],
+        ),
+        tool(
+            "search_anime",
+            "Search one online anime source, or list its popular series without a query. Needs \
+             HONDANA_MIWAYOMI. Give the key of a result to anime_episodes.",
+            true,
+            json!({ "source": text("The id from list_anime_sources"),
+                    "query": text("What to search for"),
+                    "page": { "type": "integer", "minimum": 1, "maximum": 1000 } }),
+            &["source"],
+        ),
+        tool(
+            "list_anime_extensions",
+            "The extensions (code that adds online anime sources) offered by the repositories \
+             added to the miwayomi server, installed ones first, with the repository addresses. \
+             Shows 50 at a time. Needs HONDANA_MIWAYOMI.",
+            true,
+            json!({ "query": text("Text to look for in the name"),
+                    "installed": { "type": "boolean",
+                                   "description": "Only installed ones, or only the others" },
+                    "offset": window["offset"].clone(),
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }),
+            &[],
+        ),
+        destructive(tool(
+            "change_anime_extension",
+            "CHANGES the miwayomi server and RUNS CODE on it: install or uninstall an anime \
+             extension. An extension is a program from a repository that the server downloads \
+             and runs, so only install ones the user asked for. Needs HONDANA_MIWAYOMI.",
+            false,
+            json!({ "id": text("The id from list_anime_extensions"),
+                    "action": { "type": "string", "enum": ["install", "uninstall"] } }),
+            &["id", "action"],
+        )),
+        destructive(tool(
+            "change_anime_repository",
+            "CHANGES the miwayomi server and lets it RUN CODE from a new place: add or remove \
+             an anime extension repository. Every extension it offers can later be installed \
+             and run, so only add one the user trusts and named. Needs HONDANA_MIWAYOMI.",
+            false,
+            json!({ "url": text("The http or https address of the repository's index"),
+                    "action": { "type": "string", "enum": ["add", "remove"] } }),
+            &["url", "action"],
+        )),
+        tool(
             "anime_episodes",
             "A series' episodes in order, with the place left in each and whether it was \
-             watched. Shows 100 at a time.",
+             watched. Shows 100 at a time. For an online series the source is asked.",
             true,
             json!({ "series": series.clone(), "offset": window["offset"].clone(),
                     "limit": window["limit"].clone() }),
@@ -45,7 +98,8 @@ pub(super) fn tools() -> Vec<Value> {
         tool(
             "anime_episode",
             "One episode: its subtitle files (the `track` for the other tools), the place left, \
-             and the previous and next episode. Says if a browser cannot play the file.",
+             and the previous and next episode. Says if a browser cannot play it. Online episodes \
+             have no subtitles.",
             true,
             place(json!({})),
             &["series", "episode"],
@@ -154,6 +208,11 @@ struct Progress {
 pub(super) fn call(env: &Env, name: &str, args: Value) -> Option<Result<Value>> {
     Some(match name {
         "list_anime" => list(env),
+        "list_anime_sources" => sources(env, args),
+        "search_anime" => search(env, args),
+        "list_anime_extensions" => extensions(env, args),
+        "change_anime_extension" => change_extension(env, args),
+        "change_anime_repository" => change_repository(env, args),
         "anime_episodes" => episodes(env, args),
         "anime_episode" => episode(env, args),
         "anime_lines" => lines(env, args),
@@ -168,7 +227,125 @@ fn list(env: &Env) -> Result<Value> {
     let found = get(env, "/api/anime", &[])?;
     let all = found["series"].as_array().cloned().unwrap_or_default();
     let (series, next) = window(all, 0, None, (200, 200));
-    Ok(json!({ "series": series, "more": next.is_some() }))
+    let watching = found["watching"].as_array().cloned().unwrap_or_default();
+    let (watching, _) = window(watching, 0, None, (200, 200));
+    Ok(
+        json!({ "series": series, "more": next.is_some(), "online": found["online"],
+               "watching": watching }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sources {
+    #[serde(default)]
+    query: String,
+}
+
+fn has(name: &Value, wanted: &str) -> bool {
+    name.as_str()
+        .unwrap_or("")
+        .to_lowercase()
+        .contains(&wanted.to_lowercase())
+}
+
+fn sources(env: &Env, args: Value) -> Result<Value> {
+    let a: Sources = super::arguments(args)?;
+    let found = get(env, "/api/anime/sources", &[])?;
+    let mut all = found["sources"].as_array().cloned().unwrap_or_default();
+    all.retain(|s| has(&s["name"], &a.query));
+    let (sources, next) = window(all, 0, None, (200, 200));
+    Ok(json!({ "sources": sources, "more": next.is_some() }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    source: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    page: u32,
+}
+
+fn search(env: &Env, args: Value) -> Result<Value> {
+    let a: Search = super::arguments(args)?;
+    post(
+        env,
+        "/api/anime/search",
+        &json!({ "source": a.source, "query": a.query, "page": a.page }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Extensions {
+    #[serde(default)]
+    query: String,
+    installed: Option<bool>,
+    #[serde(default)]
+    offset: usize,
+    limit: Option<usize>,
+}
+
+fn extensions(env: &Env, args: Value) -> Result<Value> {
+    let a: Extensions = super::arguments(args)?;
+    let found = get(env, "/api/anime/extensions", &[])?;
+    let mut all = found["extensions"].as_array().cloned().unwrap_or_default();
+    all.retain(|e| has(&e["name"], &a.query) && a.installed.is_none_or(|i| e["installed"] == i));
+    let total = all.len();
+    let (shown, next) = window(all, a.offset, a.limit, (50, 100));
+    let shown: Vec<Value> = shown
+        .iter()
+        .map(|e| {
+            json!({ "id": e["id"], "name": e["name"], "lang": e["lang"],
+                    "version": e["version"], "installed": e["installed"], "nsfw": e["nsfw"] })
+        })
+        .collect();
+    Ok(
+        json!({ "repositories": found["repos"], "total": total, "extensions": shown,
+               "next_offset": next, "error": found["error"] }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeExtension {
+    id: String,
+    action: String,
+}
+
+fn change_extension(env: &Env, args: Value) -> Result<Value> {
+    let a: ChangeExtension = super::arguments(args)?;
+    if !matches!(a.action.as_str(), "install" | "uninstall") {
+        anyhow::bail!("action is install or uninstall");
+    }
+    post(
+        env,
+        "/api/anime/extensions",
+        &json!({ "action": a.action, "id": a.id }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeRepository {
+    url: String,
+    action: String,
+}
+
+fn change_repository(env: &Env, args: Value) -> Result<Value> {
+    let a: ChangeRepository = super::arguments(args)?;
+    let add = match a.action.as_str() {
+        "add" => true,
+        "remove" => false,
+        _ => anyhow::bail!("action is add or remove"),
+    };
+    post(
+        env,
+        "/api/anime/repos",
+        &json!({ "url": a.url, "add": add }),
+    )
 }
 
 fn episodes(env: &Env, args: Value) -> Result<Value> {
@@ -190,9 +367,11 @@ fn episode(env: &Env, args: Value) -> Result<Value> {
         "/api/anime/episode",
         &[("s", a.series), ("e", a.episode)],
     )?;
-    // The address of the video is for the player.
+    // The address of the video is for the player, and so is the choice between several.
     if let Some(found) = found.as_object_mut() {
-        found.remove("video");
+        for key in ["video", "qualities", "quality"] {
+            found.remove(key);
+        }
     }
     Ok(found)
 }

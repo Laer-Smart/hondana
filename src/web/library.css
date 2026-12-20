@@ -58,3 +58,4 @@ td .tag { margin: 0 }
 .extensions img { flex: none; object-fit: contain }
 .extensions .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px }
 .tools select { min-height: 44px; padding: 0 8px; font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius) }
+.extensions img:not([src]) { visibility: hidden }

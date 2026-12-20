@@ -7,7 +7,7 @@
 //! `m:<id>` keys of the Manatan this app once read are still stored in places; they are
 //! understood as a manga that is not here, and asked for nothing.
 
-mod extensions;
+pub(crate) mod extensions;
 mod local;
 mod manatan;
 mod migrate;
@@ -195,7 +195,7 @@ pub(crate) fn picture(bytes: Vec<u8>) -> Result<(&'static str, Vec<u8>)> {
     Ok((kind, bytes))
 }
 
-fn image_response((kind, bytes): (&'static str, Vec<u8>)) -> Response {
+pub(crate) fn image_response((kind, bytes): (&'static str, Vec<u8>)) -> Response {
     (
         [
             (header::CONTENT_TYPE, kind),

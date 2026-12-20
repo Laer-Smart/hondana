@@ -31,7 +31,7 @@ pub(super) fn encode(text: &str) -> String {
 }
 
 fn ask(env: &Env, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
-    let router = crate::web::local(env.0, env.1.suwayomi.as_deref())?;
+    let router = crate::web::local(env.0, env.1.suwayomi.as_deref(), env.1.miwayomi.as_deref())?;
     let request = Request::builder().method(method).uri(path);
     let request = match body {
         Some(body) => request

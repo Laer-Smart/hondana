@@ -6,7 +6,7 @@ use serde::Serialize;
 use super::{Error, Result};
 
 /// Ids that are safe to put in a path.
-pub(super) fn id(text: &str) -> Result<&str> {
+pub(crate) fn id(text: &str) -> Result<&str> {
     let fine = (1..=200).contains(&text.len())
         && !text.starts_with('.')
         && text
@@ -24,7 +24,7 @@ pub(super) fn short(text: &str) -> String {
 }
 
 /// A repository address as typed. Only the server that manages extensions fetches it.
-pub(super) fn repository(url: &str) -> Result<&str> {
+pub(crate) fn repository(url: &str) -> Result<&str> {
     let url = url.trim();
     let web = url
         .strip_prefix("https://")

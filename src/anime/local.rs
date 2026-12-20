@@ -133,7 +133,7 @@ pub(crate) struct Place {
     pub watched: bool,
 }
 
-fn database(data: &Path) -> Result<Connection> {
+pub(super) fn database(data: &Path) -> Result<Connection> {
     std::fs::create_dir_all(data)?;
     let db = Connection::open(data.join("anime.db"))?;
     db.busy_timeout(Duration::from_secs(5))?;

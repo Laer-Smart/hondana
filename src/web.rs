@@ -215,7 +215,7 @@ fn text(kind: &'static str, body: &'static str) -> Response {
 }
 
 /// Every page and API route, without the sign-in guard.
-pub(crate) fn routes(suwayomi: Option<&str>) -> Router<Shared> {
+pub(crate) fn routes(suwayomi: Option<&str>, miwayomi: Option<&str>) -> Router<Shared> {
     Router::new()
         .route(
             "/",
@@ -291,10 +291,10 @@ pub(crate) fn routes(suwayomi: Option<&str>) -> Router<Shared> {
         .merge(crate::read::router())
         .merge(crate::words::router())
         .merge(crate::ai::router())
-        .merge(crate::anime::router())
+        .merge(crate::anime::router(miwayomi))
 }
 
-fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
+pub(crate) fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
     Ok(Arc::new(App {
         store: Mutex::new(Store::open(dir)?),
         data: dir.to_owned(),
@@ -305,13 +305,19 @@ fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
 
 /// The app as the agent server in `ai::mcp` runs it: in this process, with no sign-in, as it
 /// has the data folder anyway.
-pub(crate) fn local(dir: &std::path::Path, suwayomi: Option<&str>) -> Result<Router> {
-    Ok(routes(suwayomi).with_state(open(dir, None)?))
+pub(crate) fn local(
+    dir: &std::path::Path,
+    suwayomi: Option<&str>,
+    miwayomi: Option<&str>,
+) -> Result<Router> {
+    Ok(routes(suwayomi, miwayomi).with_state(open(dir, None)?))
 }
 
 pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -> Result<()> {
     let app = open(&dir, password)?;
-    let router = routes(crate::library::address().as_deref())
+    let suwayomi = crate::library::address();
+    let miwayomi = crate::anime::address();
+    let router = routes(suwayomi.as_deref(), miwayomi.as_deref())
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     let listener = tokio::net::TcpListener::bind(listen).await?;

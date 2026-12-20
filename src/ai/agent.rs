@@ -31,6 +31,8 @@ pub struct Settings {
     pub speaker: u32,
     /// Address of a Suwayomi-Server, for the manga tools of `hondana mcp`.
     pub suwayomi: Option<String>,
+    /// The miwayomi server the agent tools watch online anime with.
+    pub miwayomi: Option<String>,
 }
 
 impl Settings {
@@ -49,6 +51,7 @@ impl Settings {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(2),
             suwayomi: crate::library::address(),
+            miwayomi: crate::anime::address(),
         }
     }
 }
