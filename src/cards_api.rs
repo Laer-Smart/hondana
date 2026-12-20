@@ -91,8 +91,10 @@ pub fn router() -> Router<Shared> {
 /// Whether a browser sent this for a page from somewhere else. Add-ons send neither header.
 fn from_another_site(headers: &HeaderMap) -> bool {
     let value = |name| headers.get(name).map(|v| v.to_str().unwrap_or("?"));
-    if value("sec-fetch-site").is_some_and(|site| !matches!(site, "same-origin" | "none")) {
-        return true;
+    // The browser's own verdict, which a page cannot set. Trusted over comparing names: behind a
+    // proxy that rewrites Host, the page's address and ours differ.
+    if let Some(site) = value("sec-fetch-site") {
+        return !matches!(site, "same-origin" | "none");
     }
     value(header::ORIGIN.as_str()).is_some_and(|origin| {
         let from = origin.split_once("://").map(|(_, host)| host);
@@ -726,6 +728,30 @@ mod tests {
         assert_eq!(set("blacklisted").1["knowledgeState"], "blacklisted");
         assert_eq!(set("unknown").1["knowledgeState"], "learning");
         assert_eq!(set("nonsense").0, 400);
+    }
+
+    #[test]
+    fn a_proxy_that_renames_the_host_does_not_lock_the_page_out() {
+        let sent = |pairs: &[(&str, &str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(
+                    header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                    value.parse().unwrap(),
+                );
+            }
+            from_another_site(&headers)
+        };
+        let proxied = [("host", "127.0.0.1"), ("origin", "https://reader.example")];
+        assert!(sent(&proxied), "with no verdict, the names must match");
+        for (site, refused) in [
+            ("same-origin", false),
+            ("same-site", true),
+            ("cross-site", true),
+        ] {
+            let headers = [proxied[0], proxied[1], ("sec-fetch-site", site)];
+            assert_eq!(sent(&headers), refused, "{site}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
