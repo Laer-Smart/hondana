@@ -79,6 +79,19 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    // The pages are inside the program, so they change with every update: a browser that kept
+    // an old copy would show the old app. Pictures and video keep their own rules.
+    let code = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|kind| {
+            ["text/html", "text/javascript", "text/css"]
+                .iter()
+                .any(|code| kind.starts_with(code))
+        });
+    if code {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'"),
@@ -313,13 +326,18 @@ pub(crate) fn local(
     Ok(routes(suwayomi, miwayomi).with_state(open(dir, None)?))
 }
 
+/// Every route behind the sign-in guard: what `serve` runs.
+fn gated(app: Shared, suwayomi: Option<&str>, miwayomi: Option<&str>) -> Router {
+    routes(suwayomi, miwayomi)
+        .layer(middleware::from_fn_with_state(app.clone(), guard))
+        .with_state(app)
+}
+
 pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -> Result<()> {
     let app = open(&dir, password)?;
     let suwayomi = crate::library::address();
     let miwayomi = crate::anime::address();
-    let router = routes(suwayomi.as_deref(), miwayomi.as_deref())
-        .layer(middleware::from_fn_with_state(app.clone(), guard))
-        .with_state(app);
+    let router = gated(app, suwayomi.as_deref(), miwayomi.as_deref());
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("hondana on http://{listen}");
     axum::serve(listener, router).await?;
@@ -329,6 +347,32 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A page kept by a browser would be the old app after an update.
+    #[tokio::test]
+    async fn pages_are_checked_again_but_pictures_keep_their_rules() {
+        use tower::ServiceExt;
+        let dir = std::env::temp_dir().join(format!("hondana-web-cache-{}", std::process::id()));
+        let app = open(&dir, None).unwrap();
+        let router = gated(app, None, None);
+        let ask = |path: &'static str| {
+            let request = Request::get(path)
+                .header(header::HOST, "127.0.0.1")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            router.clone().oneshot(request)
+        };
+        for path in ["/library", "/library.js", "/library.css", "/read.js", "/"] {
+            let response = ask(path).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let said = response.headers().get(header::CACHE_CONTROL);
+            assert_eq!(said.map(|v| v.as_bytes()), Some(&b"no-cache"[..]), "{path}");
+        }
+        // Data is not a page: it keeps whatever it says.
+        let response = ask("/api/decks").await.unwrap();
+        assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn byte_ranges() {
