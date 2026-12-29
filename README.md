@@ -108,7 +108,7 @@ dictionaries and pictures inside dictionaries are not supported yet.
 | `HONDANA_LENS` | `on` to send page pictures to Google Lens to recognise their text | off |
 | `HONDANA_SUWAYOMI` | Address of a Suwayomi-Server, such as `http://127.0.0.1:4567` | none |
 | `HONDANA_MIWAYOMI` | Address of a miwayomi server, for online anime | none |
-| `HONDANA_SHORTS` | Address of the Shorts helper, such as `http://127.0.0.1:4580` | none |
+| `HONDANA_SHORTS` | Address of the Shorts helper, such as `http://127.0.0.1:4570` | none |
 
 The password is sent with HTTP basic authentication, so put HTTPS in front (Caddy, a tunnel)
 before using it over a network.
@@ -277,7 +277,7 @@ Only Japanese videos are kept: those YouTube says are Japanese, or with hiragana
 in the title or the channel's name, and up to about three minutes long.
 
 The list comes from a small helper that runs [yt-dlp](https://github.com/yt-dlp/yt-dlp); point
-`HONDANA_SHORTS` at it, such as `http://127.0.0.1:4580`. Without it the page says Shorts are not set
+`HONDANA_SHORTS` at it, such as `http://127.0.0.1:4570`. Without it the page says Shorts are not set
 up. `deploy/shorts.sh` and `deploy/shorts.service` (with `deploy/shorts-helper.py` beside the script)
 run it in a container that cannot reach your machine or your home network; it fetches yt-dlp itself
 and renews it weekly, because YouTube changes often. The helper only lists: it never downloads a

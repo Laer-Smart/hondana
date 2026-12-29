@@ -5,7 +5,7 @@
 # yt-dlp is kept in $SHORTS/app and fetched again when it is a week old: YouTube changes often.
 set -eu
 SHORTS=${SHORTS:-/srv/shorts}
-PORT=${PORT:-4580}
+PORT=${PORT:-4570}
 HELPER=${HELPER:-$(dirname "$0")/shorts-helper.py}
 NET=shorts
 
