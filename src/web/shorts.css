@@ -1,0 +1,24 @@
+/* The feed: one Short to a screen, snapping into place. Black, as the picture is. */
+html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; font: 15px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Arial, sans-serif }
+#feed { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; outline: none }
+#feed::-webkit-scrollbar { display: none }
+.slide { position: relative; display: flex; justify-content: center; height: 100vh; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; background: #000 }
+.stage { position: relative; height: 100%; width: min(100vw, calc(100dvh * 9 / 16)) }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+.info { position: absolute; left: 0; right: 56px; bottom: calc(64px + env(safe-area-inset-bottom)); padding: 8px 12px; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 8px #000 }
+.info b { display: block; font-size: 16px; overflow-wrap: anywhere }
+.info span { color: #ddd; font-size: 13px }
+.bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; pointer-events: none; background: linear-gradient(#000a, #0000) }
+.bar > * { pointer-events: auto; color: #fff; text-decoration: none; text-shadow: 0 1px 3px #000 }
+.back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 16px }
+#count { padding: 0 8px; font-size: 13px }
+.nav { position: fixed; right: 12px; top: 50%; z-index: 5; display: flex; flex-direction: column; gap: 12px; transform: translateY(-50%) }
+.nav button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff3; color: #fff; font-size: 16px; cursor: pointer }
+.nav button:hover, .nav button:focus-visible { background: #fff6 }
+.nav button:disabled { opacity: .3; cursor: default }
+@media (pointer: coarse) { .nav { display: none } }
+.say { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center }
+.say p { max-width: 32em; margin: 0 }
+.say a { color: #8cc4ff }
+.say .error { color: #ffb4a9 }
+a:focus-visible, button:focus-visible { outline: 2px solid #8cc4ff; outline-offset: 2px }

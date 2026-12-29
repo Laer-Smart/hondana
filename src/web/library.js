@@ -1,6 +1,7 @@
 // The shelf, search and a manga's page. The address after # is the view:
 // #  #add  #extensions  #source?s=&q=&p=  #manga?m=      (#read?m=&c= is the reader's old address)
 // #anime  #anime-add  #anime-extensions  #anime-source?s=&q=&p=
+// #shorts
 const main = document.getElementById('main');
 const BATCH = 100; // chapters drawn at a time
 let visit = 0; // counts views shown, so a slow answer cannot draw over a newer one
@@ -50,7 +51,7 @@ function tile(manga, badge, said) {
   return el('li', {}, link);
 }
 
-const KINDS = { manga: ['Manga', '#'], novels: ['Light novels', '#novels'], anime: ['Anime', '#anime'] };
+const KINDS = { manga: ['Manga', '#'], novels: ['Light novels', '#novels'], anime: ['Anime', '#anime'], shorts: ['Shorts', '#shorts'] };
 
 // Marks the kind on show, in the sidebar and in the tabs.
 function tabs(kind) {
@@ -144,6 +145,49 @@ async function animeSearch(current, params) {
   } catch (e) {
     if (current()) results.replaceChildren(note(e.message, 'error'));
   }
+}
+
+// The channels and search terms the Shorts feed is made from.
+async function shorts(current) {
+  const found = await (await fetch('api/shorts/sources')).json();
+  if (!current()) return;
+  const head = el('div', { className: 'titlebar' }, el('h1', { textContent: 'Library' }));
+  if (found.configured) head.append(el('a', { className: 'button primary', href: 'shorts', textContent: 'Watch Shorts' }));
+  const parts = [head, tabs('shorts'),
+    note('A feed of Japanese YouTube Shorts, one to a screen: swipe up for the next. Only Japanese videos up to three minutes are kept.')];
+  const kind = el('select', { ariaLabel: 'What to add' }, el('option', { value: 'channel', textContent: 'Channel' }), el('option', { value: 'search', textContent: 'Search term' }));
+  const input = el('input', { type: 'text', placeholder: '@channel or a search term', ariaLabel: 'Channel or search term', autocomplete: 'off', required: true, lang: 'ja' });
+  const failure = note('', 'error');
+  failure.setAttribute('role', 'alert');
+  failure.hidden = true;
+  const form = el('form', { className: 'search' }, kind, input, el('button', { className: 'primary', textContent: 'Add' }));
+  const post = (path, body) => fetch('api/shorts' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .then(async r => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'request failed (' + r.status + ')');
+    });
+  const change = (path, body) => post(path, body).then(() => shorts(current)).catch(e => {
+    failure.textContent = e.message;
+    failure.hidden = false;
+  });
+  form.onsubmit = e => {
+    e.preventDefault();
+    change('/sources', { kind: kind.value, value: input.value });
+  };
+  parts.push(form, failure);
+  const names = { channel: 'Channel', search: 'Search' };
+  if (found.sources.length) {
+    parts.push(el('ul', { className: 'list' }, ...found.sources.map(s => {
+      const remove = el('button', { type: 'button', textContent: 'Remove' });
+      remove.setAttribute('aria-label', 'Remove ' + s.value);
+      remove.onclick = () => change('/sources/remove', { id: s.id });
+      return el('li', {}, el('div', { className: 'row' }, el('b', { textContent: s.value, lang: 'ja' }),
+        el('span', {}, el('span', { className: 'tag', textContent: names[s.kind] }), remove)));
+    })));
+  } else {
+    parts.push(empty('No sources', 'Add a Japanese channel, such as @name, or a search term, such as 日本語 ショート.'));
+  }
+  if (!found.configured) parts.push(note('Set HONDANA_SHORTS to the address of the Shorts helper (deploy/shorts.sh) to watch.'));
+  main.replaceChildren(...parts);
 }
 
 const animeExtensions = current => extensions(current, null, { api: animeApi, back: '#anime-add', draw: animeExtensions });
@@ -359,7 +403,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime,
+  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime, shorts,
     'anime-add': animeSources, 'anime-source': animeSearch, 'anime-extensions': animeExtensions };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(view?.startsWith('anime') ? back('#anime', 'Anime') : back('#', 'Library'), note(e.message, 'error'));

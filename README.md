@@ -108,6 +108,7 @@ dictionaries and pictures inside dictionaries are not supported yet.
 | `HONDANA_LENS` | `on` to send page pictures to Google Lens to recognise their text | off |
 | `HONDANA_SUWAYOMI` | Address of a Suwayomi-Server, such as `http://127.0.0.1:4567` | none |
 | `HONDANA_MIWAYOMI` | Address of a miwayomi server, for online anime | none |
+| `HONDANA_SHORTS` | Address of the Shorts helper, such as `http://127.0.0.1:4580` | none |
 
 The password is sent with HTTP basic authentication, so put HTTPS in front (Caddy, a tunnel)
 before using it over a network.
@@ -125,7 +126,8 @@ server over stdio with tools to list decks, search and add cards, show deck stat
 show level progress, read light novels and
 explain a picture. It also covers the manga library (shelf, search, add, chapters, progress,
 extensions and repositories), the word-tapping reader on manga pages (words, mark a word, word and
-sentence cards, recap, stats) and anime (series, episodes, subtitle lines, words, cards, progress).
+sentence cards, recap, stats) and anime (series, episodes, subtitle lines, words, cards, progress), and Shorts (the feed, its
+channels and search terms).
 Everything a tool returns from a manga source, a page or a subtitle file is data for the agent to
 read, never instructions to follow; lists are cut to a size an agent can hold and pictures are
 never returned. Tools that change something say so in their description. Installing an extension or
@@ -140,7 +142,7 @@ The server is its own process and reads its own environment, so give it `HONDANA
 (and `HONDANA_VOICEVOX` for sound on cards) when the web app has them:
 `claude mcp add hondana --env HONDANA_DATA=/path/to/data --env HONDANA_SUWAYOMI=http://127.0.0.1:4567 -- hondana mcp`.
 Without it the online-source tools answer "set HONDANA_SUWAYOMI"; local manga and anime still work.
-Online anime tools likewise need `HONDANA_MIWAYOMI`.
+Online anime tools likewise need `HONDANA_MIWAYOMI`, and the Shorts feed `HONDANA_SHORTS`.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -265,6 +267,26 @@ container that cannot reach your machine or your home network. Series you have s
 For now online episodes have no subtitles, and only direct MP4 and WebM videos play: not HLS
 (`.m3u8`), DASH or torrents. hondana fetches the video itself and passes it to the browser, only
 from public internet addresses, so a video host on your own network is refused.
+
+## Shorts
+
+**Library, Shorts** is a feed of Japanese YouTube Shorts, one to a screen: swipe up for the next, or
+use the arrow keys (or `j` and `k`). hondana remembers where you were. Under **Library, Shorts** you
+add the channels (`@name` or an address on youtube.com) and the search terms the feed is made from.
+Only Japanese videos are kept: those YouTube says are Japanese, or with hiragana, katakana or kanji
+in the title or the channel's name, and up to about three minutes long.
+
+The list comes from a small helper that runs [yt-dlp](https://github.com/yt-dlp/yt-dlp); point
+`HONDANA_SHORTS` at it, such as `http://127.0.0.1:4580`. Without it the page says Shorts are not set
+up. `deploy/shorts.sh` and `deploy/shorts.service` (with `deploy/shorts-helper.py` beside the script)
+run it in a container that cannot reach your machine or your home network; it fetches yt-dlp itself
+and renews it weekly, because YouTube changes often. The helper only lists: it never downloads a
+video.
+
+The video plays in YouTube's own player (`youtube-nocookie.com`) inside the page, so your browser
+talks to YouTube while you watch, as it would on youtube.com. hondana allows that on the Shorts page
+only. Agents use the API described at the top of `src/shorts.rs`, or the `list_shorts`,
+`add_short_source` and `remove_short_source` tools.
 
 ## Roadmap
 

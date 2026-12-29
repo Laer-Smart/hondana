@@ -77,6 +77,7 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
         let challenge = [(header::WWW_AUTHENTICATE, "Basic realm=\"hondana\"")];
         return (StatusCode::UNAUTHORIZED, challenge, "sign in").into_response();
     }
+    let player = request.uri().path() == "/shorts";
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     // The pages are inside the program, so they change with every update: a browser that kept
@@ -94,7 +95,12 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
     }
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'"),
+        HeaderValue::from_static(if player {
+            // The Shorts page alone may show YouTube's player, and nothing else from elsewhere.
+            "default-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'"
+        } else {
+            "default-src 'self'; frame-ancestors 'none'"
+        }),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -228,7 +234,11 @@ fn text(kind: &'static str, body: &'static str) -> Response {
 }
 
 /// Every page and API route, without the sign-in guard.
-pub(crate) fn routes(suwayomi: Option<&str>, miwayomi: Option<&str>) -> Router<Shared> {
+pub(crate) fn routes(
+    suwayomi: Option<&str>,
+    miwayomi: Option<&str>,
+    shorts: Option<&str>,
+) -> Router<Shared> {
     Router::new()
         .route(
             "/",
@@ -305,6 +315,7 @@ pub(crate) fn routes(suwayomi: Option<&str>, miwayomi: Option<&str>) -> Router<S
         .merge(crate::words::router())
         .merge(crate::ai::router())
         .merge(crate::anime::router(miwayomi))
+        .merge(crate::shorts::router(shorts))
 }
 
 pub(crate) fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
@@ -322,13 +333,19 @@ pub(crate) fn local(
     dir: &std::path::Path,
     suwayomi: Option<&str>,
     miwayomi: Option<&str>,
+    shorts: Option<&str>,
 ) -> Result<Router> {
-    Ok(routes(suwayomi, miwayomi).with_state(open(dir, None)?))
+    Ok(routes(suwayomi, miwayomi, shorts).with_state(open(dir, None)?))
 }
 
 /// Every route behind the sign-in guard: what `serve` runs.
-fn gated(app: Shared, suwayomi: Option<&str>, miwayomi: Option<&str>) -> Router {
-    routes(suwayomi, miwayomi)
+fn gated(
+    app: Shared,
+    suwayomi: Option<&str>,
+    miwayomi: Option<&str>,
+    shorts: Option<&str>,
+) -> Router {
+    routes(suwayomi, miwayomi, shorts)
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
 }
@@ -337,7 +354,13 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
     let app = open(&dir, password)?;
     let suwayomi = crate::library::address();
     let miwayomi = crate::anime::address();
-    let router = gated(app, suwayomi.as_deref(), miwayomi.as_deref());
+    let shorts = crate::shorts::address();
+    let router = gated(
+        app,
+        suwayomi.as_deref(),
+        miwayomi.as_deref(),
+        shorts.as_deref(),
+    );
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("hondana on http://{listen}");
     axum::serve(listener, router).await?;
@@ -354,7 +377,7 @@ mod tests {
         use tower::ServiceExt;
         let dir = std::env::temp_dir().join(format!("hondana-web-cache-{}", std::process::id()));
         let app = open(&dir, None).unwrap();
-        let router = gated(app, None, None);
+        let router = gated(app, None, None, None);
         let ask = |path: &'static str| {
             let request = Request::get(path)
                 .header(header::HOST, "127.0.0.1")
@@ -371,6 +394,53 @@ mod tests {
         // Data is not a page: it keeps whatever it says.
         let response = ask("/api/decks").await.unwrap();
         assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Only the Shorts page may show YouTube's player. Every other page, and the Shorts script
+    /// and data, keep the strict rule.
+    #[tokio::test]
+    async fn only_the_shorts_page_may_frame_the_player() {
+        use tower::ServiceExt;
+        let dir = std::env::temp_dir().join(format!("hondana-web-csp-{}", std::process::id()));
+        let router = gated(open(&dir, None).unwrap(), None, None, None);
+        let policy = |path: &'static str| {
+            let request = Request::get(path)
+                .header(header::HOST, "127.0.0.1")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK, "{path}");
+                response.headers()[header::CONTENT_SECURITY_POLICY]
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            }
+        };
+        assert_eq!(
+            policy("/shorts").await,
+            "default-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'"
+        );
+        let strict = "default-src 'self'; frame-ancestors 'none'";
+        for path in [
+            "/",
+            "/library",
+            "/read",
+            "/watch",
+            "/words",
+            "/dictionary",
+            "/progress",
+            "/paperback",
+            "/shorts.js",
+            "/shorts.css",
+            "/library.js",
+            "/api/shorts",
+            "/api/shorts/sources",
+        ] {
+            assert_eq!(policy(path).await, strict, "{path}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

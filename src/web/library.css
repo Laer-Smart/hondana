@@ -59,3 +59,7 @@ td .tag { margin: 0 }
 .extensions .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px }
 .tools select { min-height: 44px; padding: 0 8px; font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius) }
 .extensions img:not([src]) { visibility: hidden }
+/* Shorts sources: a row with its own Remove button, so not a link. */
+.search select { min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit }
+.list .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 60px; padding: 10px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.list .row > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }

@@ -119,5 +119,6 @@ no boxes or ruby), `mark_word`, `save_word_card`, `save_sentence_card`, `reading
 (needed before the pages of an online chapter load), `save_progress`, `list_sources`, `search_manga`,
 `add_manga`, `remove_manga`, `list_extensions`, `change_extension`, `change_repository`. For anime:
 `list_anime`, `anime_episodes`, `anime_episode`, `anime_lines`, `anime_line_words`,
-`save_anime_word`, `save_anime_progress`. `mark_word` sets the status the reader shows, which is
+`save_anime_word`, `save_anime_progress`. For Shorts: `list_shorts`, `add_short_source`,
+`remove_short_source`. `mark_word` sets the status the reader shows, which is
 kept apart from the one `set_word_status` sets for the word list.

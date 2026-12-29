@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Shorts · hondana</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="stylesheet" href="shorts.css">
+<header class="bar">
+  <a class="back" href="library#shorts">‹ Library</a>
+  <span id="count" aria-live="polite"></span>
+</header>
+<div class="nav" aria-label="Move between Shorts">
+  <button type="button" id="up" aria-label="Previous Short">▲</button>
+  <button type="button" id="down" aria-label="Next Short">▼</button>
+</div>
+<main id="feed" tabindex="0" aria-label="Shorts"></main>
+<script src="shorts.js"></script>

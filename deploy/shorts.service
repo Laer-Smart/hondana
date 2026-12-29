@@ -1,0 +1,13 @@
+[Unit]
+Description=Shorts helper in a fenced container, for hondana's Shorts
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Environment=HELPER=/usr/local/bin/shorts-helper.py
+ExecStart=/usr/local/bin/shorts.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

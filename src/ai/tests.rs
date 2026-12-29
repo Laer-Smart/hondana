@@ -39,6 +39,7 @@ pub fn settings() -> Settings {
         speaker: 2,
         suwayomi: None,
         miwayomi: None,
+        shorts: None,
     }
 }
 

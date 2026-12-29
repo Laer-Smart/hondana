@@ -33,6 +33,8 @@ pub struct Settings {
     pub suwayomi: Option<String>,
     /// The miwayomi server the agent tools watch online anime with.
     pub miwayomi: Option<String>,
+    /// The Shorts helper the agent tools list Shorts with.
+    pub shorts: Option<String>,
 }
 
 impl Settings {
@@ -52,6 +54,7 @@ impl Settings {
                 .unwrap_or(2),
             suwayomi: crate::library::address(),
             miwayomi: crate::anime::address(),
+            shorts: crate::shorts::address(),
         }
     }
 }
