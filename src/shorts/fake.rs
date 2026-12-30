@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
 #[derive(Default)]
 pub(crate) struct Kept {
-    /// "search: words" and "channel: address", in the order asked.
+    /// "search: words", "channel: address" and "captions: id", in the order asked.
     pub(crate) asked: Vec<String>,
 }
 
@@ -59,6 +60,37 @@ async fn answer(
     Json(json!({ "videos": found(what) }))
 }
 
+/// Made-up captions: a few words in the dictionary the tests make, none, or a failure.
+async fn captions(
+    State(kept): State<Shared>,
+    Query(q): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    let id = q.get("id").cloned().unwrap_or_default();
+    kept.lock().unwrap().asked.push(format!("captions: {id}"));
+    let (status, body) = match id.as_str() {
+        "aaaaaaaaaa1" => (
+            200,
+            json!({ "text": "猫が好きです。\n水を飲みます。\n犬が走る。猫、猫。" }),
+        ),
+        // Hard words only: nothing here is known.
+        "cccccccccc3" => (
+            200,
+            json!({ "text": "難しい話。\n複雑な問題。\n深い意味。" }),
+        ),
+        "ffffffffff6" => (502, json!({ "error": "could not get captions" })),
+        s if valid(s) => (200, json!({ "text": "" })),
+        _ => (400, json!({ "error": "not a video id" })),
+    };
+    (StatusCode::from_u16(status).unwrap(), Json(body))
+}
+
+fn valid(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Starts it on a free port and returns its address.
 pub(crate) fn start() -> (std::net::SocketAddr, Shared) {
     let kept = Shared::default();
@@ -71,6 +103,7 @@ pub(crate) fn start() -> (std::net::SocketAddr, Shared) {
             "/channel",
             get(|s, Query(q): Query<HashMap<String, String>>| answer(s, "channel", q)),
         )
+        .route("/captions", get(captions))
         .with_state(kept.clone());
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();

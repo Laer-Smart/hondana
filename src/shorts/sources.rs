@@ -42,7 +42,7 @@ pub(super) struct Source {
     pub(super) value: String,
 }
 
-fn database(data: &Path) -> Result<Connection> {
+pub(super) fn database(data: &Path) -> Result<Connection> {
     std::fs::create_dir_all(data)?;
     let db = Connection::open(data.join("shorts.db"))?;
     db.busy_timeout(Duration::from_secs(5))?;

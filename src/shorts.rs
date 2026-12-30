@@ -9,9 +9,15 @@
 //! video. Titles and ids are from outside: an id is checked before it goes in an address.
 //!
 //! API, for the page and for agents:
-//! - `GET /api/shorts` → `{configured, videos: [{id, title, channel, duration}], sources,
-//!   position, error}`; `position` is the id of the video last on show. Slow: the helper is
-//!   asked, though what it listed is reused for ten minutes
+//! - `GET /api/shorts[?order=best|listed]` → `{configured, order, videos: [{id, title, channel,
+//!   duration, known}], sources, position, scoring, error}`; `position` is the id of the video
+//!   last on show. `known` is `{percent, basis, words}`: how much of what is said the user knows,
+//!   from the Japanese captions (`basis` "captions"), from the title and channel alone ("title"),
+//!   or not at all ("none", `percent` null). `best` (the default) puts the videos nearest to
+//!   understanding four words in five first; `listed` keeps the order of the sources. `scoring`
+//!   is how many videos have their captions fetched in the background; the next load uses them.
+//!   Slow: the helper is asked, though what it listed is reused for ten minutes
+//! - `GET /api/shorts/scores` → `{scoring, scores: {id: known}}`, to follow the background work
 //! - `GET /api/shorts/sources` → `{configured, sources: [{id, kind, value}]}`
 //! - `POST /api/shorts/sources {kind: "channel" | "search", value}` → `{source}`
 //! - `POST /api/shorts/sources/remove {id}`
@@ -20,13 +26,14 @@
 #[cfg(test)]
 pub(crate) mod fake;
 mod helper;
+mod score;
 mod sources;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::{StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -59,20 +66,62 @@ async fn blocking(work: impl FnOnce() -> anyhow::Result<Response> + Send + 'stat
     Ok(tokio::task::spawn_blocking(work).await??)
 }
 
-async fn feed(State(app): State<Shared>, Extension(helper): Extension<Helper>) -> Reply {
+#[derive(Deserialize)]
+struct Asked {
+    order: Option<String>,
+}
+
+fn pending(helper: &Helper) -> usize {
+    helper.working.lock().expect("lock").len()
+}
+
+/// The feed with what is known of each video, and the videos to fetch captions for.
+fn scored(
+    app: &Shared,
+    helper: &Helper,
+    order: score::Order,
+) -> anyhow::Result<(Vec<score::Scored>, Option<String>, Vec<String>)> {
+    let found = sources::list(&app.data)?;
+    let (videos, error) = if helper.is_set() {
+        helper.feed(&found)
+    } else {
+        (Vec::new(), None)
+    };
+    let known = score::Known::load(app)?;
+    let (scored, missing) = score::scored(&app.data, &known, videos)?;
+    Ok((score::arrange(scored, order), error, missing))
+}
+
+async fn feed(
+    State(app): State<Shared>,
+    Extension(helper): Extension<Helper>,
+    Query(asked): Query<Asked>,
+) -> Reply {
+    let Some(order) = score::Order::parse(asked.order.as_deref()) else {
+        return Ok(refuse(StatusCode::BAD_REQUEST, "order is best or listed"));
+    };
     blocking(move || {
         let found = sources::list(&app.data)?;
         let position = sources::position(&app.data)?;
-        let (videos, error) = if helper.is_set() {
-            helper.feed(&found)
-        } else {
-            (Vec::new(), None)
-        };
-        Ok(
-            Json(json!({ "configured": helper.is_set(), "videos": videos,
-                        "sources": found, "position": position, "error": error }))
-            .into_response(),
-        )
+        let (videos, error, missing) = scored(&app, &helper, order)?;
+        score::start(&helper, app.data.clone(), missing);
+        Ok(Json(json!({
+            "configured": helper.is_set(), "order": if order == score::Order::Best { "best" } else { "listed" },
+            "videos": videos, "sources": found, "position": position,
+            "scoring": pending(&helper), "error": error }))
+        .into_response())
+    })
+    .await
+}
+
+async fn scores(State(app): State<Shared>, Extension(helper): Extension<Helper>) -> Reply {
+    blocking(move || {
+        let (videos, _, _) = scored(&app, &helper, score::Order::Listed)?;
+        let found: serde_json::Map<String, serde_json::Value> = videos
+            .into_iter()
+            .map(|v| (v.video.id, json!(v.known)))
+            .collect();
+        Ok(Json(json!({ "scoring": pending(&helper), "scores": found })).into_response())
     })
     .await
 }
@@ -155,6 +204,7 @@ pub fn router(helper: Option<&str>) -> Router<Shared> {
             get(|| async { page("text/css", include_str!("web/shorts.css")) }),
         )
         .route("/api/shorts", get(feed))
+        .route("/api/shorts/scores", get(scores))
         .route("/api/shorts/sources", get(list).post(add))
         .route("/api/shorts/sources/remove", post(remove))
         .route("/api/shorts/position", post(position))

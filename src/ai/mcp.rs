@@ -1222,6 +1222,8 @@ mod tests {
                 call_tool(6, "remove_short_source", json!({ "id": 1 })),
                 call_tool(7, "remove_short_source", json!({ "id": 1 })),
                 call_tool(8, "list_shorts", json!({})),
+                call_tool(9, "list_shorts", json!({ "order": "listed" })),
+                call_tool(10, "list_shorts", json!({ "order": "sideways" })),
             ],
         );
         let result = |i: usize| out[i - 1]["result"]["structuredContent"].clone();
@@ -1239,6 +1241,12 @@ mod tests {
             "https://www.youtube.com/shorts/aaaaaaaaaa1"
         );
         assert_eq!(first["next_offset"], 2);
+        // Nothing is known about a video yet: no estimate, and captions are being fetched.
+        assert_eq!(first["order"], "best");
+        assert!(first["videos"][0].get("known_percent").is_some());
+        assert_eq!(first["videos"][0]["basis"], "none");
+        assert_eq!(result(9)["order"], "listed");
+        assert_eq!(out[9]["result"]["isError"], true, "not an order");
         assert_eq!(first["sources"].as_array().unwrap().len(), 2);
         assert_eq!(result(5)["videos"].as_array().unwrap().len(), 2);
         assert_eq!(out[6]["result"]["isError"], true, "already gone");

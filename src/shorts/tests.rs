@@ -8,7 +8,7 @@ use tower::ServiceExt;
 
 use super::helper::{Candidate, candidate, has_japanese, keep, valid_id};
 use super::sources::{channel_address, search_term};
-use super::{fake, router};
+use super::{fake, router, score};
 use crate::ai::tests::Folder;
 
 fn made(title: &str, channel: &str, duration: Option<f64>) -> Candidate {
@@ -147,19 +147,21 @@ fn channels_and_search_terms_are_checked() {
 struct World {
     app: Router,
     kept: fake::Shared,
-    _dir: Folder,
+    shared: crate::web::Shared,
+    dir: Folder,
 }
 
 fn world(configured: bool) -> World {
     let (address, kept) = fake::start();
     let dir = Folder::new();
     let helper = format!("http://{address}");
-    let app = router(configured.then_some(helper.as_str()))
-        .with_state(crate::web::open(&dir.0, None).unwrap());
+    let shared = crate::web::open(&dir.0, None).unwrap();
+    let app = router(configured.then_some(helper.as_str())).with_state(shared.clone());
     World {
         app,
         kept,
-        _dir: dir,
+        shared,
+        dir,
     }
 }
 
@@ -261,6 +263,17 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
         .iter()
         .map(|v| v["id"].as_str().unwrap())
         .collect();
+    // Captions are asked for in the background, not by the listing.
+    let listed = |w: &World| -> Vec<String> {
+        w.kept
+            .lock()
+            .unwrap()
+            .asked
+            .iter()
+            .filter(|a| !a.starts_with("captions"))
+            .cloned()
+            .collect()
+    };
     // Taken from each source in turn, nothing twice; English, long and badly named ones left out.
     assert_eq!(
         ids,
@@ -273,7 +286,7 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
     );
     assert_eq!(found["videos"][0]["duration"], 30);
     assert_eq!(found["error"], Value::Null);
-    let asked = world.kept.lock().unwrap().asked.clone();
+    let asked = listed(&world);
     assert!(
         asked.contains(&"channel: https://www.youtube.com/@made-up".to_owned()),
         "{asked:?}"
@@ -282,7 +295,7 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
 
     // What was listed is reused for a while.
     get(&world, "/api/shorts").await;
-    assert_eq!(world.kept.lock().unwrap().asked.len(), 2);
+    assert_eq!(listed(&world).len(), 2);
 
     // Removing a source takes its videos away on the next listing.
     let (status, _) = post(&world, "/api/shorts/sources/remove", json!({ "id": first })).await;
@@ -311,12 +324,13 @@ async fn a_broken_helper_is_an_error_not_a_crash() {
     );
     // Nothing listening at all.
     let dir = Folder::new();
-    let app =
-        router(Some("http://127.0.0.1:1")).with_state(crate::web::open(&dir.0, None).unwrap());
+    let shared = crate::web::open(&dir.0, None).unwrap();
+    let app = router(Some("http://127.0.0.1:1")).with_state(shared.clone());
     let down = World {
         app,
         kept: Default::default(),
-        _dir: dir,
+        shared,
+        dir,
     };
     post(
         &down,
@@ -424,4 +438,350 @@ async fn another_site_cannot_change_the_feed() {
     assert_eq!(status, StatusCode::OK, "a rewritten Host is not an attack");
     let (_, found) = get(&world, "/api/shorts/sources").await;
     assert_eq!(found["sources"].as_array().unwrap().len(), 1);
+}
+
+// ---- How much of a Short the user understands ----
+
+/// A made-up dictionary: a few words and the particles, and none of the hard ones.
+fn make_dictionary(data: &std::path::Path) {
+    use std::io::Write;
+    let rows: Vec<Value> = [
+        ("猫", "ねこ", ""),
+        ("犬", "いぬ", ""),
+        ("水", "みず", ""),
+        ("今日", "きょう", ""),
+        ("好き", "すき", ""),
+        ("飲む", "のむ", "v5"),
+        ("走る", "はしる", "v5"),
+        ("難しい", "むずかしい", "adj-i"),
+        ("複雑", "ふくざつ", ""),
+        ("問題", "もんだい", ""),
+        ("話", "はなし", ""),
+        ("深い", "ふかい", "adj-i"),
+        ("意味", "いみ", ""),
+        ("日本語", "にほんご", ""),
+        ("は", "は", ""),
+        ("が", "が", ""),
+        ("を", "を", ""),
+        ("です", "です", ""),
+        ("な", "な", ""),
+    ]
+    .iter()
+    .map(|(term, reading, rules)| {
+        json!([
+            term,
+            reading,
+            "made-up",
+            rules,
+            0,
+            [format!("meaning of {term}")],
+            1,
+            ""
+        ])
+    })
+    .collect();
+    let path = data.join("made-up-dictionary.zip");
+    std::fs::create_dir_all(data).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("index.json", options).unwrap();
+    zip.write_all(
+        json!({ "title": "Made up", "format": 3, "revision": "1" })
+            .to_string()
+            .as_bytes(),
+    )
+    .unwrap();
+    zip.start_file("term_bank_1.json", options).unwrap();
+    zip.write_all(json!(rows).to_string().as_bytes()).unwrap();
+    zip.finish().unwrap();
+    crate::dictionary::import(data, &path, false).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+fn know(world: &World, words: &[&str]) {
+    let store = world.shared.store.lock().unwrap();
+    for word in words {
+        store.set_word("ja", word, "", Some("known")).unwrap();
+    }
+}
+
+fn pairs(found: &[(&str, u32)]) -> Vec<(String, u32)> {
+    found.iter().map(|&(w, n)| (w.to_owned(), n)).collect()
+}
+
+#[test]
+fn the_words_to_learn_leave_out_particles_numbers_and_what_the_dictionary_lacks() {
+    let dir = Folder::new();
+    make_dictionary(&dir.0);
+    let tokens = super::score::content_words(
+        &crate::dictionary::segment(&dir.0, "猫が水を飲みます。猫は3匹です。ワンワン").unwrap(),
+    );
+    // 飲みます is 飲む; が, を, は, です and the number are not words to learn; ワンワン is not in the dictionary.
+    assert_eq!(tokens, pairs(&[("猫", 2), ("水", 1), ("飲む", 1)]));
+}
+
+#[test]
+fn the_estimate_is_the_share_of_content_words_that_are_known() {
+    let known = score::Known {
+        known: ["猫", "水", "飲む"].map(String::from).into(),
+        ignored: ["犬"].map(String::from).into(),
+    };
+    let text = pairs(&[("猫", 3), ("水", 1), ("走る", 1), ("犬", 5)]);
+    let said = score::estimate(score::Basis::Captions, &text, &known);
+    // 4 of 5: the ignored word is not counted either way.
+    assert_eq!((said.percent, said.words), (Some(80), 5));
+    assert_eq!(said.basis, score::Basis::Captions);
+    // Too few words to say anything: a title of two words, or a caption of four.
+    let few = score::estimate(score::Basis::Title, &pairs(&[("猫", 1), ("水", 1)]), &known);
+    assert_eq!((few.percent, few.basis), (None, score::Basis::None));
+    let few = score::estimate(score::Basis::Captions, &text[..2], &known);
+    assert_eq!(few.percent, None);
+    // Nothing known and nothing said are not the same as 0 per cent.
+    assert_eq!(
+        score::estimate(score::Basis::Captions, &[], &known).percent,
+        None
+    );
+    let all = score::estimate(score::Basis::Captions, &pairs(&[("猫", 9)]), &known);
+    assert_eq!(all.percent, Some(100));
+}
+
+fn one(id: &str, percent: Option<u8>, basis: score::Basis) -> score::Scored {
+    score::Scored {
+        video: super::helper::Video {
+            id: id.into(),
+            title: String::new(),
+            channel: String::new(),
+            duration: None,
+        },
+        known: score::Estimate {
+            percent,
+            basis,
+            words: 20,
+        },
+    }
+}
+
+#[test]
+fn the_best_order_puts_four_in_five_first() {
+    use score::Basis::{Captions, None as Nothing, Title};
+    let listed = vec![
+        one("none", Option::None, Nothing),
+        one("p40", Some(40), Captions),
+        one("p100", Some(100), Captions),
+        one("p60", Some(60), Captions),
+        one("t82", Some(82), Title),
+        one("p78", Some(78), Captions),
+        one("p95", Some(95), Captions),
+        one("p80", Some(80), Captions),
+    ];
+    let ids = |order| -> Vec<String> {
+        score::arrange(listed.clone(), order)
+            .into_iter()
+            .map(|s| s.video.id)
+            .collect()
+    };
+    // Nearest first; a title is doubted; too easy after the sweet spot; hard ones last, then the unscored.
+    assert_eq!(
+        ids(score::Order::Best),
+        ["p80", "p78", "t82", "p95", "p100", "p60", "p40", "none"]
+    );
+    assert_eq!(
+        ids(score::Order::Listed),
+        ["none", "p40", "p100", "p60", "t82", "p78", "p95", "p80"]
+    );
+    // Equally near keep the order of the sources.
+    let tie = vec![
+        one("x", Some(85), Captions),
+        one("y", Some(75), Captions),
+        one("z", Some(85), Captions),
+    ];
+    let got: Vec<_> = score::arrange(tie, score::Order::Best)
+        .into_iter()
+        .map(|s| s.video.id)
+        .collect();
+    assert_eq!(got, ["x", "y", "z"]);
+    // Nothing to go on is last even when everything else is far off.
+    let bad = vec![
+        one("n", Option::None, Nothing),
+        one("h", Some(10), Captions),
+    ];
+    let got: Vec<_> = score::arrange(bad, score::Order::Best)
+        .into_iter()
+        .map(|s| s.video.id)
+        .collect();
+    assert_eq!(got, ["h", "n"]);
+}
+
+async fn wait_for_scores(world: &World) -> Value {
+    for _ in 0..100 {
+        let (_, found) = get(world, "/api/shorts/scores").await;
+        if found["scoring"] == 0 {
+            return found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("scoring never finished");
+}
+
+fn percent(found: &Value, id: &str) -> (Value, Value) {
+    let known = &found["scores"][id];
+    (known["basis"].clone(), known["percent"].clone())
+}
+
+#[tokio::test]
+async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_title() {
+    let world = world(true);
+    make_dictionary(&world.dir.0);
+    know(&world, &["猫", "水", "好き", "飲む", "犬"]);
+    post(
+        &world,
+        "/api/shorts/sources",
+        json!({ "kind": "channel", "value": "@made-up" }),
+    )
+    .await;
+
+    // The first feed does not wait for captions: it answers at once with titles only.
+    let (_, first) = get(&world, "/api/shorts").await;
+    assert_eq!(first["order"], "best");
+    assert_eq!(first["videos"].as_array().unwrap().len(), 4, "{first}");
+    for v in first["videos"].as_array().unwrap() {
+        assert_ne!(v["known"]["basis"], "captions", "{v}");
+    }
+    let found = wait_for_scores(&world).await;
+    // 猫 好き 水 飲む 犬 known, 走る not, and 猫 twice more: 7 of 8 words.
+    assert_eq!(
+        percent(&found, "aaaaaaaaaa1"),
+        (json!("captions"), json!(88))
+    );
+    // Hard words only: understood not at all.
+    assert_eq!(
+        percent(&found, "cccccccccc3"),
+        (json!("captions"), json!(0))
+    );
+    // No captions at all and a helper that failed: the title, or nothing.
+    for id in ["eeeeeeeeee5", "ffffffffff6"] {
+        assert_ne!(found["scores"][id]["basis"], "captions", "{id}");
+    }
+
+    // The next feed is ordered by what is said, and the title-only ones keep their places after it.
+    let (_, best) = get(&world, "/api/shorts").await;
+    assert_eq!(best["videos"][0]["id"], "aaaaaaaaaa1");
+    assert_eq!(best["videos"][0]["known"]["percent"], 88);
+    let (_, listed) = get(&world, "/api/shorts?order=listed").await;
+    assert_eq!(listed["order"], "listed");
+    let ids = |v: &Value| -> Vec<String> {
+        v["videos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        ids(&listed)[0],
+        "aaaaaaaaaa1",
+        "listed order is the sources' own"
+    );
+    assert_eq!(ids(&listed).len(), 4);
+    let (status, _) = get(&world, "/api/shorts?order=whatever").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A video with no captions is remembered as that; a failed one is tried again after an hour, a good one never.
+    wait_for_scores(&world).await;
+    let asked = world.kept.lock().unwrap().asked.clone();
+    let times = |id: &str| {
+        asked
+            .iter()
+            .filter(|a| **a == format!("captions: {id}"))
+            .count()
+    };
+    assert_eq!(times("aaaaaaaaaa1"), 1, "{asked:?}");
+    assert_eq!(times("eeeeeeeeee5"), 1, "{asked:?}");
+    assert_eq!(
+        times("ffffffffff6"),
+        1,
+        "tried again only after an hour: {asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn at_most_fifteen_videos_are_fetched_in_one_build() {
+    let dir = Folder::new();
+    let (address, kept) = fake::start();
+    let shared = crate::web::open(&dir.0, None).unwrap();
+    let helper = std::sync::Arc::new(super::helper::Service::new(Some(&format!(
+        "http://{address}"
+    ))));
+    let ids: Vec<String> = (0..40).map(|n| format!("video{n:06}")).collect();
+    let videos: Vec<_> = ids
+        .iter()
+        .map(|id| super::helper::Video {
+            id: id.clone(),
+            title: "日本語".into(),
+            channel: String::new(),
+            duration: None,
+        })
+        .collect();
+    let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();
+    assert_eq!(missing, ids[..score::PER_BUILD]);
+    score::start(&helper, shared.data.clone(), missing);
+    for _ in 0..100 {
+        if helper.working.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(kept.lock().unwrap().asked.len(), score::PER_BUILD);
+    // Asking again for the ones that are kept does nothing more.
+    let videos: Vec<_> = ids
+        .iter()
+        .map(|id| super::helper::Video {
+            id: id.clone(),
+            title: String::new(),
+            channel: String::new(),
+            duration: None,
+        })
+        .collect();
+    let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();
+    assert_eq!(missing, ids[score::PER_BUILD..2 * score::PER_BUILD]);
+}
+
+#[tokio::test]
+async fn level_lists_count_as_known_only_when_the_user_has_them() {
+    let world = world(true);
+    make_dictionary(&world.dir.0);
+    let known = || score::Known::load(&world.shared).unwrap();
+    assert!(known().known.is_empty(), "no list, nothing invented");
+    std::fs::write(
+        world.dir.0.join("jlpt.json"),
+        json!({ "words": { "N5": [["猫", "ねこ"]], "N4": [["水", "みず"]], "N3": [["犬", "いぬ"]] } }).to_string(),
+    )
+    .unwrap();
+    let mut got: Vec<_> = known().known.into_iter().collect();
+    got.sort();
+    let mut want = vec!["猫".to_owned(), "水".to_owned()];
+    want.sort();
+    assert_eq!(got, want, "N5 and N4 only");
+}
+
+#[tokio::test]
+async fn a_hostile_title_stays_text_in_the_scored_feed() {
+    let world = world(true);
+    make_dictionary(&world.dir.0);
+    post(
+        &world,
+        "/api/shorts/sources",
+        json!({ "kind": "channel", "value": "@made-up" }),
+    )
+    .await;
+    let (_, found) = get(&world, "/api/shorts").await;
+    let hostile = found["videos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "cccccccccc3")
+        .unwrap();
+    assert_eq!(hostile["title"], "<img src=x onerror=alert(1)> こんにちは");
+    assert!(hostile["known"]["percent"].is_null() || hostile["known"]["percent"].is_number());
+    wait_for_scores(&world).await;
 }

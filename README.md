@@ -280,8 +280,27 @@ The list comes from a small helper that runs [yt-dlp](https://github.com/yt-dlp/
 `HONDANA_SHORTS` at it, such as `http://127.0.0.1:4570`. Without it the page says Shorts are not set
 up. `deploy/shorts.sh` and `deploy/shorts.service` (with `deploy/shorts-helper.py` beside the script)
 run it in a container that cannot reach your machine or your home network; it fetches yt-dlp itself
-and renews it weekly, because YouTube changes often. The helper only lists: it never downloads a
+and renews it weekly, because YouTube changes often. The helper only lists and reads captions: it never downloads a
 video.
+
+**Best for me.** Each Short shows about how much of it you know, such as "about 82% known", and
+the feed starts with the ones nearest to 80%: enough to follow, with something left to learn.
+70% to 95% is the sweet spot; Shorts you would understand under half of come last, and very
+easy ones after the sweet spot. **As listed** (a button at the top) keeps the order of your
+sources. The estimate is the share of the content words (not particles, numbers, lone kana or
+words you ignore) that you know. A word counts as known when it is marked known, has a mature
+card, or is in the N5 or N4 list of your own `jlpt.json` (see Progress); hondana ships no level
+list, and the dictionaries it imports carry none. Without the file only your own words count.
+Words the dictionary does not have, such as names and slang, are left out, so the number is a
+little kind.
+
+The text measured is the Japanese captions when YouTube has them (the helper's `/captions`
+answers with plain text, 4,000 characters at most). hondana fetches them in the background, 15
+videos at most per load and for 90 seconds at most, and keeps only the words, in `shorts.db`.
+The first load does not wait: it uses what is kept, and falls back to the title and channel,
+marked "title only", which is a weak guide. A Short with no captions and almost no words in its
+title says "can't tell" and comes after the others. Agents get the same through `list_shorts`
+(`known_percent`, `basis`, and `order` of `best` or `listed`).
 
 The video plays in YouTube's own player (`youtube-nocookie.com`) inside the page, so your browser
 talks to YouTube while you watch, as it would on youtube.com. hondana allows that on the Shorts page

@@ -83,6 +83,18 @@ fn lists(data: &Path) -> (Lists, Option<String>) {
     (Lists::default(), Some(problem))
 }
 
+/// The words of the given levels in the user's own `jlpt.json`, as written. Empty when there is
+/// no such file: hondana comes without level lists.
+pub(crate) fn level_words(data: &Path, levels: &[&str]) -> HashSet<String> {
+    let (lists, _) = lists(data);
+    levels
+        .iter()
+        .filter_map(|level| lists.words.get(*level))
+        .flatten()
+        .map(|(word, _)| word.clone())
+        .collect()
+}
+
 fn is_kanji(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
 }

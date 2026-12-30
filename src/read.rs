@@ -7,6 +7,8 @@ pub(crate) mod line;
 mod mokuro;
 mod ocr;
 mod words;
+/// Whether a dictionary form is a word to learn: not punctuation, a number, grammar or a lone kana.
+pub(crate) use words::learnable;
 
 #[cfg(test)]
 pub(crate) mod tests;

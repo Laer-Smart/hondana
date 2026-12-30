@@ -5,11 +5,24 @@ const feed = document.getElementById('feed');
 const count = document.getElementById('count');
 const up = document.getElementById('up');
 const down = document.getElementById('down');
+const order = document.getElementById('order');
+const bar = document.querySelector('.bar');
+const scoring = bar.insertBefore(el0('span', { id: 'scoring', 'aria-live': 'polite' }), order);
+const NAMES = { best: 'Best for me', listed: 'As listed' };
+let how = 'best';
+try { how = localStorage.getItem('shorts-order') === 'listed' ? 'listed' : 'best'; } catch {}
+let poll = 0;
 const ID = /^[A-Za-z0-9_-]{11}$/;
 const slides = [];
 let videos = [];
 let here = -1;
 let saving = 0;
+
+function el0(tag, attrs) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
 
 function el(tag, props, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -73,24 +86,62 @@ function go(by) {
   feed.focus({ preventScroll: true });
 }
 
+// What the estimate says, in words. The text is made here from numbers, never taken from the answer.
+function estimate(known) {
+  const say = el('span', { className: 'known' });
+  paint(say, known);
+  return say;
+}
+
+function paint(say, known) {
+  const percent = Number.isInteger(known?.percent) ? known.percent : null;
+  say.classList.toggle('near', percent !== null && percent >= 70 && percent <= 95 && known.basis === 'captions');
+  say.classList.toggle('weak', known?.basis !== 'captions');
+  if (percent === null) {
+    say.textContent = "can't tell how much you know";
+  } else {
+    say.textContent = 'about ' + percent + '% known' + (known.basis === 'title' ? ' · title only' : '');
+  }
+}
+
 function draw(found) {
   videos = found.videos;
+  slides.length = 0;
+  here = -1;
   const seen = new IntersectionObserver(entries => {
     for (const e of entries) if (e.isIntersecting) show(+e.target.dataset.i);
   }, { root: feed, threshold: 0.6 });
   feed.replaceChildren(...videos.map((v, i) => {
     const stage = el('div', { className: 'stage' });
-    const info = el('div', { className: 'info' }, el('b', { textContent: v.title, lang: 'ja' }), el('span', { textContent: v.channel }));
+    const known = estimate(v.known);
+    const info = el('div', { className: 'info' }, el('b', { textContent: v.title, lang: 'ja' }), el('span', { textContent: v.channel }), known);
     const node = el('section', { className: 'slide' }, stage, info);
     node.dataset.i = i;
     node.setAttribute('aria-label', v.title);
-    slides.push({ node, stage, frame: null, mode: null });
+    slides.push({ node, stage, known, frame: null, mode: null });
     seen.observe(node);
     return node;
   }));
   const start = Math.max(videos.findIndex(v => v.id === found.position), 0);
   feed.scrollTop = start * feed.clientHeight;
   feed.focus({ preventScroll: true });
+  follow(found.scoring);
+}
+
+// While captions are being fetched, the estimates on show are updated in place. The order is
+// not: Shorts must not move under a thumb. The next load uses what was found.
+function follow(pending) {
+  clearTimeout(poll);
+  scoring.textContent = pending ? 'Reading captions…' : '';
+  if (!pending) return;
+  poll = setTimeout(async () => {
+    try {
+      const found = await api('api/shorts/scores');
+      videos.forEach((v, i) => found.scores[v.id] && paint(slides[i].known, found.scores[v.id]));
+      if (found.scoring) return follow(found.scoring);
+      scoring.textContent = how === 'best' ? 'Better order next time' : '';
+    } catch {}
+  }, 4000);
 }
 
 addEventListener('keydown', e => {
@@ -106,9 +157,24 @@ down.onclick = () => go(1);
 // A click in a player gives it the keyboard; the arrow keys are for moving between Shorts.
 addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName === 'IFRAME' && feed.focus({ preventScroll: true }), 0));
 
+order.onclick = () => {
+  how = how === 'best' ? 'listed' : 'best';
+  try { localStorage.setItem('shorts-order', how); } catch {}
+  start().catch(fail);
+};
+
+function fail(e) {
+  say(el('p', { className: 'error', textContent: e.message }), el('a', { href: 'library#shorts', textContent: 'Back to the library' }));
+}
+
 async function start() {
+  clearTimeout(poll);
+  scoring.textContent = '';
   say(el('p', { textContent: 'Looking for Shorts…' }));
-  const found = await api('api/shorts');
+  const found = await api('api/shorts?order=' + how);
+  order.hidden = !found.videos.length;
+  order.textContent = NAMES[how];
+  order.title = how === 'best' ? 'Nearest to understanding four words in five first. Tap for the order the sources list them in.' : 'The order the sources list them in. Tap for the best order for you.';
   const library = el('a', { href: 'library#shorts', textContent: 'Open the Shorts page of the library' });
   if (!found.configured) {
     return say(el('p', { textContent: 'Shorts are not set up. Set HONDANA_SHORTS to the address of the Shorts helper (deploy/shorts.sh) and start hondana again.' }), library);
@@ -123,4 +189,4 @@ async function start() {
   draw(found);
 }
 
-start().catch(e => say(el('p', { className: 'error', textContent: e.message }), el('a', { href: 'library#shorts', textContent: 'Back to the library' })));
+start().catch(fail);

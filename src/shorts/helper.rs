@@ -18,6 +18,9 @@ const MAX_SECONDS: f64 = 181.0;
 /// How long a list from the helper is reused.
 const KEPT: Duration = Duration::from_secs(10 * 60);
 const MAX_ANSWER: u64 = 2 * 1024 * 1024;
+/// The longest a request for captions waits, and the most of them that is kept.
+const CAPTIONS_WAIT: u64 = 40;
+pub(super) const MAX_CAPTION_CHARS: usize = 4000;
 const PER_SOURCE: usize = 40;
 const FEED: usize = 200;
 
@@ -145,20 +148,60 @@ impl Helper {
     }
 
     fn ask(&self, path: &str, name: &str, value: &str) -> Result<Vec<Value>, String> {
-        let mut response = self
+        let body = self.get(path, name, value, None, MAX_ANSWER)?;
+        body["videos"]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "the Shorts helper sent an answer that is not understood".to_owned())
+    }
+
+    /// The captions of one video as plain text, or "" when it has none. Strangers' words: made
+    /// one capped text without control characters, and only ever cut into words.
+    fn captions(&self, id: &str) -> Result<String, String> {
+        if !valid_id(id) {
+            return Err("not a video id".into());
+        }
+        let body = self.get(
+            "/captions",
+            "id",
+            id,
+            Some(Duration::from_secs(CAPTIONS_WAIT)),
+            64 * 1024,
+        )?;
+        let text = body["text"]
+            .as_str()
+            .ok_or("the Shorts helper sent an answer that is not understood")?;
+        Ok(text
+            .chars()
+            .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+            .take(MAX_CAPTION_CHARS)
+            .collect())
+    }
+
+    fn get(
+        &self,
+        path: &str,
+        name: &str,
+        value: &str,
+        wait: Option<Duration>,
+        most: u64,
+    ) -> Result<Value, String> {
+        let mut request = self
             .agent
             .get(format!("{}{path}", self.base))
-            .query(name, value)
-            .call()
-            .map_err(|e| {
-                eprintln!("shorts helper: {e}");
-                "the Shorts helper did not answer".to_owned()
-            })?;
+            .query(name, value);
+        if let Some(wait) = wait {
+            request = request.config().timeout_global(Some(wait)).build();
+        }
+        let mut response = request.call().map_err(|e| {
+            eprintln!("shorts helper: {e}");
+            "the Shorts helper did not answer".to_owned()
+        })?;
         let status = response.status();
         let body: Value = response
             .body_mut()
             .with_config()
-            .limit(MAX_ANSWER)
+            .limit(most)
             .read_json()
             .map_err(|_| "the Shorts helper sent an answer that is not understood".to_owned())?;
         if !status.is_success() {
@@ -174,10 +217,7 @@ impl Helper {
                 .collect();
             return Err(format!("the Shorts helper failed: {said}"));
         }
-        body["videos"]
-            .as_array()
-            .cloned()
-            .ok_or_else(|| "the Shorts helper sent an answer that is not understood".to_owned())
+        Ok(body)
     }
 }
 
@@ -188,6 +228,8 @@ type Listed = HashMap<(Kind, String), (Instant, Vec<Video>)>;
 pub(super) struct Service {
     helper: Option<Helper>,
     kept: Mutex<Listed>,
+    /// Videos whose captions are being fetched now, by `score::start`.
+    pub(super) working: Mutex<HashSet<String>>,
 }
 
 impl Service {
@@ -195,7 +237,16 @@ impl Service {
         Self {
             helper: address.and_then(Helper::new),
             kept: Mutex::default(),
+            working: Mutex::default(),
         }
+    }
+
+    /// The captions of a video as plain text, "" when it has none.
+    pub(super) fn captions(&self, id: &str) -> Result<String, String> {
+        self.helper
+            .as_ref()
+            .ok_or("the Shorts helper is not set up")?
+            .captions(id)
     }
 
     pub(super) fn is_set(&self) -> bool {
