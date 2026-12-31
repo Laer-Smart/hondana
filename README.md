@@ -285,8 +285,8 @@ video.
 
 **80% known.** Each Short shows about how much of it you know, such as "about 82% known". The
 feed hides every Short where you know less than 80% of the words, and Shorts it cannot score,
-and starts with the ones nearest to 80%. **All videos** (a button at the top) shows everything in
-the order of your sources. The estimate is the share of the content words (not particles, numbers, lone kana or
+and starts with the ones nearest to 80%. There is no way to show the rest in the page; an agent
+can ask for `order=listed` to see everything. The estimate is the share of the content words (not particles, numbers, lone kana or
 words you ignore) that you know. A word counts as known when it is marked known, has a mature
 card, or is in the N5 or N4 list of your own `jlpt.json` (see Progress); hondana ships no level
 list, and the dictionaries it imports carry none. Without the file only your own words count.

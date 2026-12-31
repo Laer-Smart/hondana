@@ -2,20 +2,20 @@
 html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; font: 15px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Arial, sans-serif }
 #feed { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; outline: none }
 #feed::-webkit-scrollbar { display: none }
-.slide { position: relative; display: flex; justify-content: center; height: 100vh; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; background: #000 }
-.stage { position: relative; height: 100%; width: min(100vw, calc(100dvh * 9 / 16)) }
+/* Top bar, then the player, then what is known of it: nothing lies on top of YouTube's own controls. */
+.slide { --top: calc(52px + env(safe-area-inset-top)); --under: calc(92px + env(safe-area-inset-bottom)); --h: calc(100vh - var(--top) - var(--under)); --w: min(100vw, calc(var(--h) * 9 / 16)); position: relative; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; height: 100vh; padding-top: var(--top); scroll-snap-align: start; scroll-snap-stop: always; background: #000 }
+@supports (height: 100dvh) { .slide { --h: calc(100dvh - var(--top) - var(--under)); height: 100dvh } }
+.stage { position: relative; flex: none; height: var(--h); width: var(--w) }
 .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
-.info { position: absolute; left: 0; right: 56px; bottom: calc(64px + env(safe-area-inset-bottom)); padding: 8px 12px; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 8px #000 }
-.info b { display: block; font-size: 16px; overflow-wrap: anywhere }
+.info { box-sizing: border-box; width: var(--w); height: var(--under); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); overflow: hidden }
+.info b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; overflow-wrap: anywhere }
 .info span { display: block; color: #ddd; font-size: 13px }
-.bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; pointer-events: none; background: linear-gradient(#000a, #0000) }
-.bar > * { pointer-events: auto; color: #fff; text-decoration: none; text-shadow: 0 1px 3px #000 }
-.back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 16px }
+.bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; box-sizing: border-box; height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0; background: #000 }
+.bar > * { color: #fff; text-decoration: none }
+.back { display: inline-flex; align-items: center; min-height: 40px; padding: 0 8px; font-size: 16px }
 #count { padding: 0 8px; font-size: 13px }
 .bar #scoring { flex: 1; padding: 0 8px; color: #ddd; font-size: 12px; text-align: right }
-#order { min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #fff3; color: #fff; font: inherit; font-size: 13px; cursor: pointer }
-#order:hover, #order:focus-visible { background: #fff6 }
-.info .known { width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 10px; background: #0009; font-size: 12px; color: #fff }
+.info .known { width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 10px; background: #333; font-size: 12px; color: #fff }
 .known.near { background: #1d6b3acc }
 .known.weak { font-style: italic }
 .nav { position: fixed; right: 12px; top: 50%; z-index: 5; display: flex; flex-direction: column; gap: 12px; transform: translateY(-50%) }
