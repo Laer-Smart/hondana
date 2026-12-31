@@ -538,13 +538,34 @@ fn score(
             return said;
         }
     }
-    let title = format!("{}\n{}", video.title, video.channel);
-    estimate_with(
-        Basis::Title,
-        &content_words(&cut(data, &title)),
-        known,
-        sounds,
-    )
+    // A title does not change: its words are worked out once.
+    type Words = Vec<(String, u32)>;
+    static TITLES: std::sync::Mutex<Option<HashMap<String, Words>>> = std::sync::Mutex::new(None);
+    let key = format!(
+        "{}\n{}\n{}\n{}",
+        data.display(),
+        video.id,
+        video.title,
+        video.channel
+    );
+    let cached = TITLES
+        .lock()
+        .expect("lock")
+        .get_or_insert_with(HashMap::new)
+        .get(&key)
+        .cloned();
+    let words = cached.unwrap_or_else(|| {
+        let title = format!("{}\n{}", video.title, video.channel);
+        let words = content_words(&cut(data, &title));
+        let mut memo = TITLES.lock().expect("lock");
+        let memo = memo.get_or_insert_with(HashMap::new);
+        if memo.len() > 5000 {
+            memo.clear();
+        }
+        memo.insert(key, words.clone());
+        words
+    });
+    estimate_with(Basis::Title, &words, known, sounds)
 }
 
 /// How the dictionary reads the words that are not known as they stand and have kanji with
@@ -565,8 +586,33 @@ fn sounds(
             wanted.insert(word);
         }
     }
-    let wanted: Vec<&str> = wanted.into_iter().collect();
-    dictionary::readings(data, &wanted)
+    // The dictionary does not change while hondana runs: a word is looked up once.
+    static READ: std::sync::Mutex<Option<HashMap<String, Vec<String>>>> =
+        std::sync::Mutex::new(None);
+    let mut memo = READ.lock().expect("lock");
+    let memo = memo.get_or_insert_with(HashMap::new);
+    let fresh: Vec<&str> = wanted
+        .iter()
+        .copied()
+        .filter(|w| !memo.contains_key(&format!("{}\n{w}", data.display())))
+        .collect();
+    if !fresh.is_empty() {
+        let found = dictionary::readings(data, &fresh);
+        for word in fresh {
+            memo.insert(
+                word.to_owned(),
+                found.get(word).cloned().unwrap_or_default(),
+            );
+        }
+    }
+    wanted
+        .into_iter()
+        .filter_map(|w| {
+            memo.get(w)
+                .filter(|r| !r.is_empty())
+                .map(|r| (w.to_owned(), r.clone()))
+        })
+        .collect()
 }
 
 /// All the videos scored from what is known now, and the ids of those nothing is known about
