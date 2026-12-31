@@ -4,3 +4,4 @@
 *.sqlite-*
 .env
 .DS_Store
+/.claude/worktrees/
