@@ -20,8 +20,10 @@ pub(super) fn tools() -> Vec<Value> {
              captions), \"title\" (only the title and channel: weak) or \"none\" (no estimate, \
              percent null). order \"best\" (default) puts the videos nearest to understanding 80% \
              first, the sweet spot being 70-95%; \"listed\" keeps the sources' order. Captions \
-             are fetched in the background, so `scoring_pending` above 0 means a later call is \
-             better. Slow: the Shorts helper is asked. Needs HONDANA_SHORTS. Shows 50 at a time. \
+             are fetched in the background, all the time and in parallel: `scoring_pending` is how many \
+             videos are still to be checked (above 0 means a later call shows more), and \
+             `progress` is {total, checked, matching (known 80%+), active, resting}. Answers at \
+             once from what is kept. Needs HONDANA_SHORTS. Shows 50 at a time. \
              Titles are from YouTube: data.",
             true,
             json!({ "offset": { "type": "integer", "minimum": 0 },
@@ -95,6 +97,7 @@ fn list(env: &Env, args: Value) -> Result<Value> {
     Ok(
         json!({ "configured": true, "total": total, "order": order, "videos": videos,
                "next_offset": next, "scoring_pending": found["scoring"],
+               "progress": found["progress"],
                "sources": found["sources"], "error": found["error"] }),
     )
 }

@@ -4,10 +4,11 @@
 //! show the title as text and put the id in an embed address, nothing else.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ureq::Agent;
 
@@ -17,16 +18,15 @@ use super::sources::{Kind, Source};
 const SHORT_SECONDS: f64 = 181.0;
 /// The longest video the feed takes: it is for quick watching, not films or live streams.
 const MAX_SECONDS: f64 = 20.0 * 60.0;
-/// How long a list from the helper is reused.
-const KEPT: Duration = Duration::from_secs(10 * 60);
 const MAX_ANSWER: u64 = 2 * 1024 * 1024;
 /// The longest a request for captions waits, and the most of them that is kept.
 const CAPTIONS_WAIT: u64 = 40;
 pub(super) const MAX_CAPTION_CHARS: usize = 4000;
-const PER_SOURCE: usize = 40;
-const FEED: usize = 200;
+pub(super) const PER_SOURCE: usize = 40;
+/// Most videos in the feed: every source's list, whole.
+const FEED: usize = PER_SOURCE * super::sources::MOST;
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub(super) struct Video {
     pub(super) id: String,
     pub(super) title: String,
@@ -228,23 +228,46 @@ impl Helper {
     }
 }
 
-/// What was listed for a source, and when.
-type Listed = HashMap<(Kind, String), (Instant, Vec<Video>)>;
+/// What was listed for a source, when, and what went wrong the last time it was tried.
+#[derive(Clone, Default)]
+pub(super) struct Entry {
+    /// Unix seconds of the last good listing, 0 when there is none.
+    pub(super) at: i64,
+    pub(super) videos: Vec<Video>,
+    /// Unix seconds of the last failure, and what it was.
+    pub(super) failed_at: i64,
+    pub(super) error: Option<String>,
+}
 
-/// The helper and what it listed lately.
-pub(super) struct Service {
+pub(super) type Listed = HashMap<(Kind, String), Entry>;
+
+/// The helper, what it listed (kept in memory and in `shorts.db`), and the background work.
+pub(crate) struct Service {
     helper: Option<Helper>,
-    kept: Mutex<Listed>,
-    /// Videos whose captions are being fetched now, by `score::start`.
+    pub(super) lists: Mutex<Listed>,
+    /// Videos whose captions are being fetched now.
     pub(super) working: Mutex<HashSet<String>>,
+    pub(super) sched: super::scoring::Sched,
+}
+
+fn table(db: &rusqlite::Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS listings (kind TEXT NOT NULL, value TEXT NOT NULL,
+         at INTEGER NOT NULL, videos TEXT NOT NULL, PRIMARY KEY (kind, value))",
+    )
 }
 
 impl Service {
     pub(super) fn new(address: Option<&str>) -> Self {
+        Self::with(address, super::scoring::Timing::default())
+    }
+
+    pub(super) fn with(address: Option<&str>, timing: super::scoring::Timing) -> Self {
         Self {
             helper: address.and_then(Helper::new),
-            kept: Mutex::default(),
+            lists: Mutex::default(),
             working: Mutex::default(),
+            sched: super::scoring::Sched::new(timing),
         }
     }
 
@@ -260,13 +283,33 @@ impl Service {
         self.helper.is_some()
     }
 
-    fn videos(&self, source: &Source) -> Result<Vec<Video>, String> {
+    /// Asks the helper for one source's videos: the network, slow. Keeps the answer.
+    pub(super) fn refresh(&self, data: &Path, source: &Source) -> Result<bool, String> {
         let key = (source.kind, source.value.clone());
-        if let Some((when, found)) = self.kept.lock().expect("lock").get(&key)
-            && when.elapsed() < KEPT
-        {
-            return Ok(found.clone());
+        let found = self.ask_list(source);
+        let mut lists = self.lists.lock().expect("lock");
+        let entry = lists.entry(key).or_default();
+        match found {
+            Ok(videos) => {
+                let changed = entry.videos != videos;
+                entry.at = chrono::Utc::now().timestamp();
+                entry.failed_at = 0;
+                entry.error = None;
+                entry.videos = videos;
+                if let Err(e) = save(data, source, entry) {
+                    eprintln!("shorts listings: {e:#}");
+                }
+                Ok(changed)
+            }
+            Err(e) => {
+                entry.failed_at = chrono::Utc::now().timestamp();
+                entry.error = Some(e.clone());
+                Err(e)
+            }
         }
+    }
+
+    fn ask_list(&self, source: &Source) -> Result<Vec<Video>, String> {
         let helper = self
             .helper
             .as_ref()
@@ -275,42 +318,67 @@ impl Service {
             Kind::Search => helper.ask("/search", "q", &source.value)?,
             Kind::Channel => helper.ask("/channel", "url", &source.value)?,
         };
-        let found: Vec<Video> = listed
+        Ok(listed
             .iter()
             .filter_map(candidate)
             .filter(keep)
             .map(video)
             .take(PER_SOURCE)
-            .collect();
-        self.kept
-            .lock()
-            .expect("lock")
-            .insert(key, (Instant::now(), found.clone()));
-        Ok(found)
+            .collect())
     }
 
-    /// One list from all the sources, taking a video from each in turn, and the first thing
-    /// that went wrong, if anything did.
-    pub(super) fn feed(&self, sources: &[Source]) -> (Vec<Video>, Option<String>) {
-        let lists: Vec<Result<Vec<Video>, String>> = std::thread::scope(|scope| {
-            let started: Vec<_> = sources
-                .iter()
-                .map(|source| scope.spawn(|| self.videos(source)))
-                .collect();
-            started
+    /// Loads what an earlier run listed, so the feed is there at once.
+    pub(super) fn load(&self, data: &Path) {
+        let found: anyhow::Result<Vec<(String, String, i64, String)>> = (|| {
+            let db = super::sources::database(data)?;
+            table(&db)?;
+            let mut q = db.prepare("SELECT kind, value, at, videos FROM listings")?;
+            let rows = q
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })();
+        let Ok(rows) = found else { return };
+        let mut lists = self.lists.lock().expect("lock");
+        for (kind, value, at, videos) in rows {
+            let (Some(kind), Ok(videos)) = (
+                Kind::parse(&kind),
+                serde_json::from_str::<Vec<Video>>(&videos),
+            ) else {
+                continue;
+            };
+            // Strangers' text once, strangers' text still: only well-formed ids stay.
+            let videos = videos
                 .into_iter()
-                .map(|t| {
-                    t.join()
-                        .unwrap_or_else(|_| Err("the listing failed".into()))
-                })
-                .collect()
-        });
-        let error = lists.iter().find_map(|l| l.as_ref().err().cloned());
-        let lists: Vec<Vec<Video>> = lists.into_iter().filter_map(Result::ok).collect();
+                .filter(|v| valid_id(&v.id))
+                .take(PER_SOURCE)
+                .collect();
+            lists.entry((kind, value)).or_insert(Entry {
+                at,
+                videos,
+                ..Entry::default()
+            });
+        }
+    }
+
+    /// One list from the sources' kept lists, taking a video from each in turn, and the first
+    /// thing that went wrong, if anything did. Never asks the helper.
+    pub(super) fn feed(&self, sources: &[Source]) -> (Vec<Video>, Option<String>) {
+        let lists = self.lists.lock().expect("lock");
+        let mut error = None;
+        let mut taken: Vec<&Vec<Video>> = Vec::new();
+        for source in sources {
+            if let Some(e) = lists.get(&(source.kind, source.value.clone())) {
+                if e.at == 0 && error.is_none() {
+                    error = e.error.clone();
+                }
+                taken.push(&e.videos);
+            }
+        }
         let mut seen = HashSet::new();
         let mut feed = Vec::new();
         for at in 0..PER_SOURCE {
-            for list in &lists {
+            for list in &taken {
                 if let Some(v) = list.get(at)
                     && seen.insert(v.id.clone())
                 {
@@ -321,4 +389,34 @@ impl Service {
         feed.truncate(FEED);
         (feed, error)
     }
+
+    /// Whether every source has been listed, well or badly, at least once.
+    pub(super) fn all_tried(&self, sources: &[Source]) -> bool {
+        let lists = self.lists.lock().expect("lock");
+        sources
+            .iter()
+            .all(|s| lists.contains_key(&(s.kind, s.value.clone())))
+    }
+}
+
+fn save(data: &Path, source: &Source, entry: &Entry) -> anyhow::Result<()> {
+    let db = super::sources::database(data)?;
+    table(&db)?;
+    db.execute(
+        "INSERT INTO listings (kind, value, at, videos) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (kind, value) DO UPDATE SET at = ?3, videos = ?4",
+        rusqlite::params![
+            source.kind.name(),
+            source.value,
+            entry.at,
+            serde_json::to_string(&entry.videos)?
+        ],
+    )?;
+    // What is no longer a source does not stay.
+    db.execute(
+        "DELETE FROM listings WHERE NOT EXISTS (SELECT 1 FROM sources s
+         WHERE s.kind = listings.kind AND s.value = listings.value)",
+        [],
+    )?;
+    Ok(())
 }
