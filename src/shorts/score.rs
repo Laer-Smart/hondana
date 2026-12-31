@@ -613,13 +613,15 @@ pub(super) fn from_captions(
     videos: &[Video],
 ) -> Result<HashMap<String, Option<u8>>> {
     let ids: Vec<&str> = videos.iter().map(|v| v.id.as_str()).collect();
-    Ok(kept(data, &ids)?
+    let fetched = kept(data, &ids)?;
+    let sounds = sounds(data, known, &fetched);
+    Ok(fetched
         .into_iter()
         .map(|(id, f)| {
             let percent = f
                 .words
                 .as_deref()
-                .and_then(|w| estimate(Basis::Captions, w, known).percent);
+                .and_then(|w| estimate_with(Basis::Captions, w, known, &sounds).percent);
             (id, percent)
         })
         .collect())
