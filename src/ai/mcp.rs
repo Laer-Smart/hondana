@@ -1234,7 +1234,7 @@ mod tests {
         assert_eq!(out[2]["result"]["isError"], true);
         let first = result(4);
         assert_eq!(first["configured"], true);
-        assert_eq!(first["total"], 4);
+        assert_eq!(first["total"], 5);
         assert_eq!(first["videos"].as_array().unwrap().len(), 2);
         assert_eq!(
             first["videos"][0]["link"],
@@ -1248,7 +1248,7 @@ mod tests {
         assert_eq!(result(9)["order"], "listed");
         assert_eq!(out[9]["result"]["isError"], true, "not an order");
         assert_eq!(first["sources"].as_array().unwrap().len(), 2);
-        assert_eq!(result(5)["videos"].as_array().unwrap().len(), 2);
+        assert_eq!(result(5)["videos"].as_array().unwrap().len(), 3);
         assert_eq!(out[6]["result"]["isError"], true, "already gone");
         assert_eq!(result(8)["sources"].as_array().unwrap().len(), 1);
         assert!(!server.lock().unwrap().asked.is_empty());

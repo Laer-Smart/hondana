@@ -270,11 +270,11 @@ from public internet addresses, so a video host on your own network is refused.
 
 ## Shorts
 
-**Library, Shorts** is a feed of Japanese YouTube Shorts, one to a screen: swipe up for the next, or
+**Library, Shorts** is a feed of Japanese YouTube videos, Shorts and longer ones, one to a screen: swipe up for the next, or
 use the arrow keys (or `j` and `k`). hondana remembers where you were. Under **Library, Shorts** you
 add the channels (`@name` or an address on youtube.com) and the search terms the feed is made from.
 Only Japanese videos are kept: those YouTube says are Japanese, or with hiragana, katakana or kanji
-in the title or the channel's name, and up to about three minutes long.
+in the title or the channel's name, and up to twenty minutes long. Longer than a Short, a video is shown wide. A channel gives its videos, not its Shorts.
 
 The list comes from a small helper that runs [yt-dlp](https://github.com/yt-dlp/yt-dlp); point
 `HONDANA_SHORTS` at it, such as `http://127.0.0.1:4570`. Without it the page says Shorts are not set

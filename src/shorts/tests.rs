@@ -64,9 +64,10 @@ fn japanese_short_videos_are_kept() {
     assert!(keep(&said));
     said.language = Some("en".into());
     assert!(!keep(&said));
-    // Short: about three minutes at most, or listed as a Short.
+    // Any video up to twenty minutes, or listed as a Short.
     assert!(keep(&made("今日のごはん", "", Some(180.0))));
-    assert!(!keep(&made("今日のごはん", "", Some(240.0))));
+    assert!(keep(&made("今日のごはん", "", Some(240.0))));
+    assert!(!keep(&made("今日のごはん", "", Some(1300.0))));
     assert!(!keep(&made("今日のごはん", "", Some(0.0))));
     assert!(!keep(&made("今日のごはん", "", None)));
     let mut listed = made("今日のごはん", "", None);
@@ -274,10 +275,16 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
             .cloned()
             .collect()
     };
-    // Taken from each source in turn, nothing twice; English, long and badly named ones left out.
+    // Taken from each source in turn, nothing twice; English and badly named ones left out.
     assert_eq!(
         ids,
-        ["aaaaaaaaaa1", "eeeeeeeeee5", "cccccccccc3", "ffffffffff6"],
+        [
+            "aaaaaaaaaa1",
+            "eeeeeeeeee5",
+            "cccccccccc3",
+            "ffffffffff6",
+            "dddddddddd4"
+        ],
         "{found}"
     );
     assert_eq!(
@@ -552,6 +559,7 @@ fn one(id: &str, percent: Option<u8>, basis: score::Basis) -> score::Scored {
             title: String::new(),
             channel: String::new(),
             duration: None,
+            wide: false,
         },
         known: score::Estimate {
             percent,
@@ -640,7 +648,7 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
 
     // The first feed does not wait for captions: it answers at once with titles only.
     let (_, first) = get(&world, "/api/shorts?order=listed").await;
-    assert_eq!(first["videos"].as_array().unwrap().len(), 4, "{first}");
+    assert_eq!(first["videos"].as_array().unwrap().len(), 5, "{first}");
     for v in first["videos"].as_array().unwrap() {
         assert_ne!(v["known"]["basis"], "captions", "{v}");
     }
@@ -684,7 +692,7 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
         "aaaaaaaaaa1",
         "listed order is the sources' own"
     );
-    assert_eq!(ids(&listed).len(), 4);
+    assert_eq!(ids(&listed).len(), 5);
     let (status, _) = get(&world, "/api/shorts?order=whatever").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
@@ -722,6 +730,7 @@ async fn at_most_fifteen_videos_are_fetched_in_one_build() {
             title: "日本語".into(),
             channel: String::new(),
             duration: None,
+            wide: false,
         })
         .collect();
     let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();
@@ -742,6 +751,7 @@ async fn at_most_fifteen_videos_are_fetched_in_one_build() {
             title: String::new(),
             channel: String::new(),
             duration: None,
+            wide: false,
         })
         .collect();
     let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();

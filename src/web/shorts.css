@@ -5,6 +5,10 @@ html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: h
 /* Top bar, then the player, then what is known of it: nothing lies on top of YouTube's own controls. */
 .slide { --top: calc(52px + env(safe-area-inset-top)); --under: calc(92px + env(safe-area-inset-bottom)); --h: calc(100vh - var(--top) - var(--under)); --w: min(100vw, calc(var(--h) * 9 / 16)); position: relative; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; height: 100vh; padding-top: var(--top); scroll-snap-align: start; scroll-snap-stop: always; background: #000 }
 @supports (height: 100dvh) { .slide { --h: calc(100dvh - var(--top) - var(--under)); height: 100dvh } }
+/* A video that is not a Short is wide: the picture fills the width, with the title right under it. */
+.slide.wide { --w: min(100vw, calc(var(--h) * 16 / 9)); justify-content: center }
+.slide.wide .stage { height: calc(var(--w) * 9 / 16) }
+.slide.wide .info { height: auto; min-height: 0 }
 .stage { position: relative; flex: none; height: var(--h); width: var(--w) }
 .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
 .info { box-sizing: border-box; width: var(--w); height: var(--under); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); overflow: hidden }

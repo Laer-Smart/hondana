@@ -101,10 +101,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.captions((query.get("id") or [""])[0])
         text = (query.get("q") or query.get("url") or [""])[0]
         if url.path == "/search" and 1 <= len(text) <= 100 and "\n" not in text:
-            # "#shorts" favours Shorts over long videos.
-            target = f"ytsearch{LIMIT}:{text} #shorts"
+            target = f"ytsearch{LIMIT}:{text}"
         elif url.path == "/channel" and CHANNEL.match(text):
-            target = text + "/shorts"
+            target = text + "/videos"
         else:
             return self.reply(400, {"error": "not a search or a channel"})
         if not BUSY.acquire(timeout=60):

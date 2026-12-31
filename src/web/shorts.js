@@ -112,7 +112,7 @@ function draw(found) {
     const stage = el('div', { className: 'stage' });
     const known = estimate(v.known);
     const info = el('div', { className: 'info' }, el('b', { textContent: v.title, lang: 'ja' }), el('span', { textContent: v.channel }), known);
-    const node = el('section', { className: 'slide' }, stage, info);
+    const node = el('section', { className: v.wide ? 'slide wide' : 'slide' }, stage, info);
     node.dataset.i = i;
     node.setAttribute('aria-label', v.title);
     slides.push({ node, stage, known, frame: null, mode: null });

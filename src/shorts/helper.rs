@@ -13,8 +13,10 @@ use ureq::Agent;
 
 use super::sources::{Kind, Source};
 
-/// The longest a Short may run, with a little room: YouTube's own limit is three minutes.
-const MAX_SECONDS: f64 = 181.0;
+/// A Short runs three minutes at most, with a little room. Longer videos are shown wide.
+const SHORT_SECONDS: f64 = 181.0;
+/// The longest video the feed takes: it is for quick watching, not films or live streams.
+const MAX_SECONDS: f64 = 20.0 * 60.0;
 /// How long a list from the helper is reused.
 const KEPT: Duration = Duration::from_secs(10 * 60);
 const MAX_ANSWER: u64 = 2 * 1024 * 1024;
@@ -30,6 +32,8 @@ pub(super) struct Video {
     pub(super) title: String,
     pub(super) channel: String,
     pub(super) duration: Option<u32>,
+    /// Not a Short: it is shown as a wide picture.
+    pub(super) wide: bool,
 }
 
 /// What the helper says about one video.
@@ -73,7 +77,7 @@ fn is_japanese_language(language: &str) -> bool {
 }
 
 /// Whether a video belongs in the feed: Japanese (the language it says, or Japanese letters in
-/// the title or channel) and short (up to about three minutes, or listed as a Short).
+/// the title or channel) and not endless (up to twenty minutes, or listed as a Short).
 pub(super) fn keep(c: &Candidate) -> bool {
     let japanese = c.language.as_deref().is_some_and(is_japanese_language)
         || has_japanese(&c.title)
@@ -108,7 +112,10 @@ pub(super) fn candidate(v: &Value) -> Option<Candidate> {
 }
 
 fn video(c: Candidate) -> Video {
+    let wide = !c.url.as_deref().is_some_and(|u| u.contains("/shorts/"))
+        && c.duration.is_some_and(|d| d > SHORT_SECONDS);
     Video {
+        wide,
         title: if c.title.is_empty() {
             "(no title)".into()
         } else {
