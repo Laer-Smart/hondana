@@ -6,6 +6,7 @@ mod import;
 mod lookup;
 mod segment;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -186,6 +187,30 @@ pub fn segment(data: &Path, text: &str) -> Result<Vec<Token>> {
         return Ok(segment::unsegmented(text));
     }
     segment::segment(&open(&file)?, text)
+}
+
+/// The readings of each of these terms, for the ones the dictionary has. Empty when there is no
+/// dictionary.
+pub fn readings(data: &Path, terms: &[&str]) -> HashMap<String, Vec<String>> {
+    let mut found = HashMap::new();
+    let file = database(data);
+    if !file.exists() {
+        return found;
+    }
+    let Ok(db) = open(&file) else { return found };
+    let Ok(mut query) = db.prepare("SELECT DISTINCT reading FROM terms WHERE term = ?1") else {
+        return found;
+    };
+    for term in terms {
+        let Ok(rows) = query.query_map([term], |r| r.get::<_, String>(0)) else {
+            continue;
+        };
+        let rows: Vec<String> = rows.flatten().filter(|r| !r.is_empty()).collect();
+        if !rows.is_empty() {
+            found.insert((*term).to_owned(), rows);
+        }
+    }
+    found
 }
 
 fn open(file: &Path) -> Result<Connection> {
