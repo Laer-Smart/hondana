@@ -237,7 +237,7 @@ fn text(kind: &'static str, body: &'static str) -> Response {
 pub(crate) fn routes(
     suwayomi: Option<&str>,
     miwayomi: Option<&str>,
-    shorts: Option<&str>,
+    shorts: Option<crate::shorts::Handle>,
 ) -> Router<Shared> {
     Router::new()
         .route(
@@ -315,7 +315,9 @@ pub(crate) fn routes(
         .merge(crate::words::router())
         .merge(crate::ai::router())
         .merge(crate::anime::router(miwayomi))
-        .merge(crate::shorts::router(shorts))
+        .merge(crate::shorts::router_with(
+            shorts.unwrap_or_else(|| crate::shorts::service(None)),
+        ))
 }
 
 pub(crate) fn open(dir: &std::path::Path, password: Option<String>) -> Result<Shared> {
@@ -335,7 +337,8 @@ pub(crate) fn local(
     miwayomi: Option<&str>,
     shorts: Option<&str>,
 ) -> Result<Router> {
-    Ok(routes(suwayomi, miwayomi, shorts).with_state(open(dir, None)?))
+    let shorts = crate::shorts::service(shorts);
+    Ok(routes(suwayomi, miwayomi, Some(shorts)).with_state(open(dir, None)?))
 }
 
 /// Every route behind the sign-in guard: what `serve` runs.
@@ -343,7 +346,7 @@ fn gated(
     app: Shared,
     suwayomi: Option<&str>,
     miwayomi: Option<&str>,
-    shorts: Option<&str>,
+    shorts: Option<crate::shorts::Handle>,
 ) -> Router {
     routes(suwayomi, miwayomi, shorts)
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -355,12 +358,10 @@ pub async fn serve(dir: PathBuf, listen: SocketAddr, password: Option<String>) -
     let suwayomi = crate::library::address();
     let miwayomi = crate::anime::address();
     let shorts = crate::shorts::address();
-    let router = gated(
-        app,
-        suwayomi.as_deref(),
-        miwayomi.as_deref(),
-        shorts.as_deref(),
-    );
+    // Scoring Shorts starts now, whether or not a page is open.
+    let shorts = crate::shorts::service(shorts.as_deref());
+    crate::shorts::begin(&shorts, &app);
+    let router = gated(app, suwayomi.as_deref(), miwayomi.as_deref(), Some(shorts));
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("hondana on http://{listen}");
     axum::serve(listener, router).await?;

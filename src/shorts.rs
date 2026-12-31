@@ -6,7 +6,9 @@
 //! that are Japanese and short (`helper::keep`), and mixes them into one list. The page plays a
 //! video in YouTube's embedded player, `youtube-nocookie.com`, which the page's
 //! Content-Security-Policy allows on `/shorts` alone (see `web::guard`). hondana never fetches a
-//! video. Titles and ids are from outside: an id is checked before it goes in an address.
+//! video. The background work (`scoring`) lists every source and fetches the captions of every
+//! video, all the time, and keeps what it found in `shorts.db`, so a restart is instant. Titles
+//! and ids are from outside: an id is checked before it goes in an address.
 //!
 //! API, for the page and for agents:
 //! - `GET /api/shorts[?order=best|listed]` → `{configured, order, videos: [{id, title, channel,
@@ -15,9 +17,10 @@
 //!   from the Japanese captions (`basis` "captions"), from the title and channel alone ("title"),
 //!   or not at all ("none", `percent` null). `best` (the default) hides videos understood under 80 per cent and puts the rest nearest to
 //!   understanding four words in five first; `listed` keeps the order of the sources. `scoring`
-//!   is how many videos have their captions fetched in the background; the next load uses them.
-//!   Slow: the helper is asked, though what it listed is reused for ten minutes
-//! - `GET /api/shorts/scores` → `{scoring, scores: {id: known}}`, to follow the background work
+//!   is how many videos still have to be checked, and `progress` is `{total, checked, matching,
+//!   active, resting}`. It answers from what is kept (see `scoring`), never waiting for the
+//!   helper, except up to three seconds for a source that nobody has listed yet
+//! - `GET /api/shorts/scores` → `{scoring, progress, scores: {id: known}}`, to follow the background work
 //! - `GET /api/shorts/sources` → `{configured, sources: [{id, kind, value}]}`
 //! - `POST /api/shorts/sources {kind: "channel" | "search", value}` → `{source}`
 //! - `POST /api/shorts/sources/remove {id}`
@@ -27,11 +30,13 @@
 pub(crate) mod fake;
 mod helper;
 mod score;
+mod scoring;
 mod sources;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
 use axum::http::{StatusCode, header};
@@ -51,6 +56,19 @@ type Reply = Result<Response, Failure>;
 type Helper = Arc<Service>;
 
 /// The address of the Shorts helper, if one is set.
+/// What the routes and the background work share.
+pub(crate) type Handle = Helper;
+
+/// The Shorts service for this helper address, to hand to `router_with` and `begin`.
+pub(crate) fn service(helper: Option<&str>) -> Handle {
+    Arc::new(Service::new(helper))
+}
+
+/// Starts scoring in the background, as hondana starts, so no page has to be open for it.
+pub(crate) fn begin(helper: &Handle, app: &Shared) {
+    helper.ensure(app);
+}
+
 pub(crate) fn address() -> Option<String> {
     std::env::var("HONDANA_SHORTS")
         .ok()
@@ -71,16 +89,22 @@ struct Asked {
     order: Option<String>,
 }
 
-fn pending(helper: &Helper) -> usize {
-    helper.working.lock().expect("lock").len()
+/// How far scoring has come: videos in the feed's sources, how many have their captions
+/// looked at, how many of them the user knows 80% of, how many are being fetched now, and
+/// whether fetching is resting after the helper failed.
+fn progress(helper: &Helper, total: usize, left: usize, matching: usize) -> serde_json::Value {
+    json!({ "total": total, "checked": total - left, "matching": matching,
+            "active": helper.working.lock().expect("lock").len(),
+            "resting": helper.sched.resting() })
 }
 
-/// The feed with what is known of each video, and the videos to fetch captions for.
+/// The feed with what is known of each video, its progress, and how many videos have still to
+/// be checked. Reads what is kept: it never waits for the helper.
 fn scored(
     app: &Shared,
     helper: &Helper,
     order: score::Order,
-) -> anyhow::Result<(Vec<score::Scored>, Option<String>, Vec<String>)> {
+) -> anyhow::Result<(Vec<score::Scored>, Option<String>, serde_json::Value, usize)> {
     let found = sources::list(&app.data)?;
     let (videos, error) = if helper.is_set() {
         helper.feed(&found)
@@ -88,8 +112,16 @@ fn scored(
         (Vec::new(), None)
     };
     let known = score::Known::load(app)?;
+    let total = videos.len();
     let (scored, missing) = score::scored(&app.data, &known, videos)?;
-    Ok((score::arrange(scored, order), error, missing))
+    let matching = score::arrange(scored.clone(), score::Order::Best).len();
+    let progress = progress(helper, total, missing.len(), matching);
+    Ok((
+        score::arrange(scored, order),
+        error,
+        progress,
+        missing.len(),
+    ))
 }
 
 async fn feed(
@@ -101,14 +133,16 @@ async fn feed(
         return Ok(refuse(StatusCode::BAD_REQUEST, "order is best or listed"));
     };
     blocking(move || {
+        helper.ensure(&app);
         let found = sources::list(&app.data)?;
+        // Only a source nobody has listed yet makes a request wait, and not for long.
+        helper.wait_for_lists(&found, Duration::from_secs(3));
         let position = sources::position(&app.data)?;
-        let (videos, error, missing) = scored(&app, &helper, order)?;
-        score::start(&helper, app.data.clone(), missing);
+        let (videos, error, progress, left) = scored(&app, &helper, order)?;
         Ok(Json(json!({
             "configured": helper.is_set(), "order": if order == score::Order::Best { "best" } else { "listed" },
             "videos": videos, "sources": found, "position": position,
-            "scoring": pending(&helper), "error": error }))
+            "scoring": left, "progress": progress, "error": error }))
         .into_response())
     })
     .await
@@ -116,12 +150,13 @@ async fn feed(
 
 async fn scores(State(app): State<Shared>, Extension(helper): Extension<Helper>) -> Reply {
     blocking(move || {
-        let (videos, _, _) = scored(&app, &helper, score::Order::Listed)?;
+        helper.ensure(&app);
+        let (videos, _, progress, left) = scored(&app, &helper, score::Order::Listed)?;
         let found: serde_json::Map<String, serde_json::Value> = videos
             .into_iter()
             .map(|v| (v.video.id, json!(v.known)))
             .collect();
-        Ok(Json(json!({ "scoring": pending(&helper), "scores": found })).into_response())
+        Ok(Json(json!({ "scoring": left, "progress": progress, "scores": found })).into_response())
     })
     .await
 }
@@ -140,13 +175,21 @@ struct Add {
     value: String,
 }
 
-async fn add(State(app): State<Shared>, Json(a): Json<Add>) -> Reply {
+async fn add(
+    State(app): State<Shared>,
+    Extension(helper): Extension<Helper>,
+    Json(a): Json<Add>,
+) -> Reply {
     let Some(kind) = Kind::parse(&a.kind) else {
         return Ok(refuse(StatusCode::BAD_REQUEST, "kind is channel or search"));
     };
     blocking(move || {
         Ok(match sources::add(&app.data, kind, &a.value)? {
-            Ok(source) => Json(json!({ "source": source })).into_response(),
+            Ok(source) => {
+                helper.ensure(&app);
+                helper.kick();
+                Json(json!({ "source": source })).into_response()
+            }
             Err(message) => refuse(StatusCode::BAD_REQUEST, &message),
         })
     })
@@ -158,9 +201,14 @@ struct Remove {
     id: i64,
 }
 
-async fn remove(State(app): State<Shared>, Json(r): Json<Remove>) -> Reply {
+async fn remove(
+    State(app): State<Shared>,
+    Extension(helper): Extension<Helper>,
+    Json(r): Json<Remove>,
+) -> Reply {
     blocking(move || {
         Ok(if sources::remove(&app.data, r.id)? {
+            helper.kick();
             StatusCode::NO_CONTENT.into_response()
         } else {
             refuse(StatusCode::NOT_FOUND, "no such source")
@@ -189,7 +237,12 @@ fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], body)
 }
 
+#[cfg(test)]
 pub fn router(helper: Option<&str>) -> Router<Shared> {
+    router_with(service(helper))
+}
+
+pub(crate) fn router_with(helper: Handle) -> Router<Shared> {
     Router::new()
         .route(
             "/shorts",
@@ -209,5 +262,5 @@ pub fn router(helper: Option<&str>) -> Router<Shared> {
         .route("/api/shorts/sources/remove", post(remove))
         .route("/api/shorts/position", post(position))
         .route_layer(middleware::from_fn(cards_api::same_site))
-        .layer(Extension(Arc::new(Service::new(helper))))
+        .layer(Extension(helper))
 }

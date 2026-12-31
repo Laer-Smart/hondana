@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 pub(crate) struct Kept {
     /// "search: words", "channel: address" and "captions: id", in the order asked.
     pub(crate) asked: Vec<String>,
+    /// How long a captions request takes, in milliseconds.
+    pub(crate) delay_ms: u64,
+    /// Captions requests being answered now, and the most there were at once.
+    pub(crate) in_flight: usize,
+    pub(crate) most_at_once: usize,
+    /// Every captions request fails.
+    pub(crate) fail: bool,
+    /// A search for "many" lists one more video than before.
+    pub(crate) more: bool,
 }
 
 pub(crate) type Shared = Arc<Mutex<Kept>>;
@@ -23,7 +32,7 @@ fn video(id: &str, title: &str, channel: &str, duration: Option<u32>) -> Value {
             "language": null, "url": format!("https://www.youtube.com/watch?v={id}") })
 }
 
-fn found(what: &str) -> Vec<Value> {
+fn found(what: &str, searched: &str, more: bool) -> Vec<Value> {
     let mut all = vec![
         video("aaaaaaaaaa1", "日本語のショート", "Made-up", Some(30)),
         video("bbbbbbbbbb2", "English only", "Made-up Channel", Some(20)),
@@ -40,6 +49,28 @@ fn found(what: &str) -> Vec<Value> {
     ];
     all[5]["language"] = "ja".into();
     all[6]["url"] = "https://www.youtube.com/shorts/ffffffffff6".into();
+    if what == "search" && searched.contains("many") {
+        // Thirty videos, longest first; the even ones are easy and the odd ones are hard.
+        let mut all: Vec<Value> = (0..30u32)
+            .map(|n| {
+                video(
+                    &format!("many{n:07}"),
+                    "日本語の動画",
+                    "Made-up",
+                    Some(300 - n * 5),
+                )
+            })
+            .collect();
+        if more {
+            all.push(video(
+                "many9999999",
+                "日本語の新しい動画",
+                "Made-up",
+                Some(10),
+            ));
+        }
+        return all;
+    }
     if what == "search" {
         // Another source offers one of the same videos first.
         all.rotate_left(5);
@@ -53,11 +84,15 @@ async fn answer(
     asked: HashMap<String, String>,
 ) -> Json<Value> {
     let said = asked.values().next().cloned().unwrap_or_default();
-    kept.lock().unwrap().asked.push(format!("{what}: {said}"));
+    let more = {
+        let mut k = kept.lock().unwrap();
+        k.asked.push(format!("{what}: {said}"));
+        k.more
+    };
     if said.contains("broken") {
         return Json(json!({ "unexpected": true }));
     }
-    Json(json!({ "videos": found(what) }))
+    Json(json!({ "videos": found(what, &said, more) }))
 }
 
 /// Made-up captions: a few words in the dictionary the tests make, none, or a failure.
@@ -66,8 +101,32 @@ async fn captions(
     Query(q): Query<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
     let id = q.get("id").cloned().unwrap_or_default();
-    kept.lock().unwrap().asked.push(format!("captions: {id}"));
+    let (delay, fail) = {
+        let mut k = kept.lock().unwrap();
+        k.asked.push(format!("captions: {id}"));
+        k.in_flight += 1;
+        k.most_at_once = k.most_at_once.max(k.in_flight);
+        (k.delay_ms, k.fail)
+    };
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    }
+    kept.lock().unwrap().in_flight -= 1;
+    if fail {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": "made-up failure" })),
+        );
+    }
     let (status, body) = match id.as_str() {
+        s if s.starts_with("many") && valid(s) => (
+            200,
+            if s.as_bytes()[10] % 2 == 0 {
+                json!({ "text": "猫が好きです。\n水を飲みます。\n犬が走る。猫、猫。" })
+            } else {
+                json!({ "text": "難しい話。\n複雑な問題。\n深い意味。" })
+            },
+        ),
         "aaaaaaaaaa1" => (
             200,
             json!({ "text": "猫が好きです。\n水を飲みます。\n犬が走る。猫、猫。" }),

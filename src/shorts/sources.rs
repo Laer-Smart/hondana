@@ -27,7 +27,7 @@ impl Kind {
             _ => None,
         }
     }
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Channel => "channel",
             Self::Search => "search",

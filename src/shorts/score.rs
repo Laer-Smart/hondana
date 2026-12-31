@@ -22,15 +22,13 @@
 //! the sweet spot. Videos that cannot be scored come after all that can.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::params;
 use serde::Serialize;
 
-use super::helper::{Service, Video};
+use super::helper::Video;
 use super::sources::database;
 use crate::ai::furigana::is_kanji;
 use crate::dictionary::{self, Token};
@@ -43,11 +41,6 @@ const MIN_CAPTION_WORDS: u32 = 5;
 const MIN_TITLE_WORDS: u32 = 3;
 /// A guess from a title is worth less than one from what is said.
 const TITLE_DOUBT: f64 = 0.1;
-/// Videos whose captions are fetched in one go, and the longest that takes, in all.
-pub(super) const PER_BUILD: usize = 15;
-const BUDGET: Duration = Duration::from_secs(90);
-/// Failures in a row after which fetching stops until the next build.
-const GIVE_UP: u32 = 3;
 /// Distinct words kept for a video.
 const KEPT_WORDS: usize = 300;
 /// How long what was found stays: a video with no captions may get them.
@@ -502,7 +495,7 @@ fn kept(data: &Path, ids: &[&str]) -> Result<HashMap<String, Fetched>> {
 }
 
 /// An hour, for a video the helper could not get captions for (private, removed, blocked):
-/// it is tried again later, and does not take a place in every build meanwhile.
+/// it is tried again later, and does not take a place in the queue meanwhile.
 const RETRY: i64 = 3600;
 
 fn keep(data: &Path, id: &str, words: Option<&[(String, u32)]>, later: bool) -> Result<()> {
@@ -576,8 +569,8 @@ fn sounds(
     dictionary::readings(data, &wanted)
 }
 
-/// All the videos scored from what is known now, and which of them to fetch captions for: the
-/// first few in the order listed that nothing is known about.
+/// All the videos scored from what is known now, and the ids of those nothing is known about
+/// yet: their captions are still to be fetched (see `scoring`).
 pub(super) fn scored(
     data: &Path,
     known: &Known,
@@ -588,7 +581,6 @@ pub(super) fn scored(
     let missing = videos
         .iter()
         .filter(|v| !fetched.contains_key(&v.id))
-        .take(PER_BUILD)
         .map(|v| v.id.clone())
         .collect();
     let sounds = sounds(data, known, &fetched);
@@ -602,46 +594,35 @@ pub(super) fn scored(
     Ok((scored, missing))
 }
 
-/// Fetches captions for these videos in the background, one at a time, for at most a minute and
-/// a half, and keeps their words. The next feed is better for it. Videos already being fetched
-/// are left alone, and a helper that keeps failing is given up on.
-pub(super) fn start(service: &Arc<Service>, data: PathBuf, ids: Vec<String>) {
-    let ids: Vec<String> = {
-        let mut working = service.working.lock().expect("lock");
-        ids.into_iter()
-            .filter(|id| working.insert(id.clone()))
-            .collect()
-    };
-    if ids.is_empty() {
-        return;
-    }
-    let service = service.clone();
-    std::thread::spawn(move || {
-        let (begun, mut failed) = (Instant::now(), 0);
-        for id in &ids {
-            if begun.elapsed() < BUDGET && failed < GIVE_UP {
-                match service.captions(id) {
-                    Ok(text) => {
-                        failed = 0;
-                        let words = (!text.trim().is_empty())
-                            .then(|| top(content_words(&cut(&data, &text))));
-                        if let Err(e) = keep(&data, id, words.as_deref(), false) {
-                            eprintln!("shorts captions: {e:#}");
-                        }
-                    }
-                    Err(e) => {
-                        failed += 1;
-                        eprintln!("shorts captions: {e}");
-                        // The helper answered but could not: not the same as not answering.
-                        if e.starts_with("the Shorts helper failed") {
-                            keep(&data, id, None, true).ok();
-                        }
-                    }
-                }
-            }
-            service.working.lock().expect("lock").remove(id);
-        }
-    });
+/// Keeps what a video's captions say: its words, or that it has none.
+pub(super) fn store_captions(data: &Path, id: &str, text: &str) -> Result<()> {
+    let words = (!text.trim().is_empty()).then(|| top(content_words(&cut(data, text))));
+    keep(data, id, words.as_deref(), false)
+}
+
+/// Keeps that the helper could not get a video's captions: it is tried again in an hour.
+pub(super) fn store_failed(data: &Path, id: &str) -> Result<()> {
+    keep(data, id, None, true)
+}
+
+/// For each of these videos with captions looked at: its percent from them (null when there
+/// were none or too few words). Videos not looked at are absent.
+pub(super) fn from_captions(
+    data: &Path,
+    known: &Known,
+    videos: &[Video],
+) -> Result<HashMap<String, Option<u8>>> {
+    let ids: Vec<&str> = videos.iter().map(|v| v.id.as_str()).collect();
+    Ok(kept(data, &ids)?
+        .into_iter()
+        .map(|(id, f)| {
+            let percent = f
+                .words
+                .as_deref()
+                .and_then(|w| estimate(Basis::Captions, w, known).percent);
+            (id, percent)
+        })
+        .collect())
 }
 
 /// The most used words, to keep a row small.

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -25,8 +26,32 @@ PORT = int(os.environ.get("PORT", "8080"))
 LIMIT = 40
 CAPTION_CHARS = 4000
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-# Two lists at a time: each one is a yt-dlp process.
-BUSY = threading.BoundedSemaphore(2)
+# Three yt-dlp processes at a time, lists and captions together: hondana asks for no more, and
+# the container (deploy/shorts.sh) has 400 MB, which holds three.
+BUSY = threading.BoundedSemaphore(3)
+# What was answered lately, so a repeated question costs nothing: video id -> text, and
+# listing address -> videos. Small and short-lived: hondana keeps what lasts.
+CACHE_SECONDS = 600
+CACHE_ENTRIES = 100
+_cache = {}
+_cache_lock = threading.Lock()
+
+
+def cached(key):
+    with _cache_lock:
+        found = _cache.get(key)
+        if found and time.monotonic() - found[0] < CACHE_SECONDS:
+            return found[1]
+    return None
+
+
+def remember(key, value):
+    with _cache_lock:
+        if len(_cache) >= CACHE_ENTRIES:
+            for old in sorted(_cache, key=lambda k: _cache[k][0])[: CACHE_ENTRIES // 4]:
+                del _cache[old]
+        _cache[key] = (time.monotonic(), value)
+
 CHANNEL = re.compile(r"^https://www\.youtube\.com/(@[^/?#\s]{1,100}|(channel|c|user)/[^/?#\s]{1,100})$")
 
 
@@ -106,10 +131,15 @@ class Handler(BaseHTTPRequestHandler):
             target = text + "/videos"
         else:
             return self.reply(400, {"error": "not a search or a channel"})
+        found = cached(("list", target))
+        if found is not None:
+            return self.reply(200, {"videos": found})
         if not BUSY.acquire(timeout=60):
             return self.reply(503, {"error": "busy"})
         try:
-            self.reply(200, {"videos": listing(target)})
+            videos = listing(target)
+            remember(("list", target), videos)
+            self.reply(200, {"videos": videos})
         except Exception as e:
             print("shorts helper:", type(e).__name__, file=sys.stderr)
             self.reply(502, {"error": "could not list videos"})
@@ -119,10 +149,15 @@ class Handler(BaseHTTPRequestHandler):
     def captions(self, video):
         if not VIDEO_ID.match(video):
             return self.reply(400, {"error": "not a video id"})
+        found = cached(("captions", video))
+        if found is not None:
+            return self.reply(200, {"text": found})
         if not BUSY.acquire(timeout=60):
             return self.reply(503, {"error": "busy"})
         try:
-            self.reply(200, {"text": captions(video)})
+            text = captions(video)
+            remember(("captions", video), text)
+            self.reply(200, {"text": text})
         except Exception as e:
             print("shorts helper:", type(e).__name__, file=sys.stderr)
             self.reply(502, {"error": "could not get captions"})

@@ -744,12 +744,8 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
     )
     .await;
 
-    // The first feed does not wait for captions: it answers at once with titles only.
-    let (_, first) = get(&world, "/api/shorts?order=listed").await;
-    assert_eq!(first["videos"].as_array().unwrap().len(), 5, "{first}");
-    for v in first["videos"].as_array().unwrap() {
-        assert_ne!(v["known"]["basis"], "captions", "{v}");
-    }
+    // Captions are fetched in the background, whether or not the page asks again.
+    get(&world, "/api/shorts?order=listed").await;
     let found = wait_for_scores(&world).await;
     // 猫 好き 水 飲む 犬 known, 走る not, and 猫 twice more: 7 of 8 words.
     assert_eq!(
@@ -812,48 +808,225 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
     );
 }
 
-#[tokio::test]
-async fn at_most_fifteen_videos_are_fetched_in_one_build() {
-    let dir = Folder::new();
-    let (address, kept) = fake::start();
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use super::scoring::Timing;
+
+fn quick() -> Timing {
+    Timing {
+        refresh: Duration::from_secs(3600),
+        list_retry: Duration::from_millis(300),
+        cooldown: Duration::from_secs(3600),
+        backoff: Duration::from_millis(400),
+        backoff_max: Duration::from_millis(800),
+        idle: Duration::from_millis(200),
+    }
+}
+
+/// A world on the folder given, with the helper at `address` and these waits.
+fn world_at(
+    dir: Folder,
+    address: std::net::SocketAddr,
+    kept: fake::Shared,
+    timing: Timing,
+) -> World {
+    let text = format!("http://{address}");
     let shared = crate::web::open(&dir.0, None).unwrap();
-    let helper = std::sync::Arc::new(super::helper::Service::new(Some(&format!(
-        "http://{address}"
-    ))));
-    let ids: Vec<String> = (0..40).map(|n| format!("video{n:06}")).collect();
-    let videos: Vec<_> = ids
+    let service = Arc::new(super::helper::Service::with(Some(&text), timing));
+    let app = super::router_with(service).with_state(shared.clone());
+    World {
+        app,
+        kept,
+        shared,
+        dir,
+    }
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+fn asked_captions(world: &World) -> usize {
+    world
+        .kept
+        .lock()
+        .unwrap()
+        .asked
         .iter()
-        .map(|id| super::helper::Video {
-            id: id.clone(),
-            title: "日本語".into(),
-            channel: String::new(),
-            duration: None,
-            wide: false,
-        })
-        .collect();
-    let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();
-    assert_eq!(missing, ids[..score::PER_BUILD]);
-    score::start(&helper, shared.data.clone(), missing);
-    for _ in 0..100 {
-        if helper.working.lock().unwrap().is_empty() {
+        .filter(|a| a.starts_with("captions"))
+        .count()
+}
+
+async fn many(world: &World) {
+    make_dictionary(&world.dir.0);
+    know(world, &["猫", "水", "好き", "飲む", "犬"]);
+    post(
+        world,
+        "/api/shorts/sources",
+        json!({ "kind": "search", "value": "many" }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn videos_are_scored_in_the_background_three_at_a_time_without_a_page() {
+    let (address, kept) = fake::start();
+    let world = world_at(Folder::new(), address, kept, quick());
+    world.kept.lock().unwrap().delay_ms = 150;
+    let begun = Instant::now();
+    // Adding a source is all that is done: nobody asks for the feed.
+    many(&world).await;
+    loop {
+        let (_, f) = get(&world, "/api/shorts").await;
+        if f["progress"]["checked"] == 30 {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(begun.elapsed() < Duration::from_secs(10), "too slow: {f}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(kept.lock().unwrap().asked.len(), score::PER_BUILD);
-    // Asking again for the ones that are kept does nothing more.
-    let videos: Vec<_> = ids
-        .iter()
-        .map(|id| super::helper::Video {
-            id: id.clone(),
-            title: String::new(),
-            channel: String::new(),
-            duration: None,
-            wide: false,
-        })
-        .collect();
-    let (_, missing) = score::scored(&shared.data, &score::Known::default(), videos).unwrap();
-    assert_eq!(missing, ids[score::PER_BUILD..2 * score::PER_BUILD]);
+    let took = begun.elapsed();
+    let most = world.kept.lock().unwrap().most_at_once;
+    assert_eq!(most, 3, "three at once, never more");
+    // One at a time it would take 30 x 150 ms = 4.5 s.
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+    let (_, found) = get(&world, "/api/shorts").await;
+    let shown = found["videos"].as_array().unwrap();
+    // The 80% filter holds: the fifteen easy ones, none of the hard ones.
+    assert_eq!(shown.len(), 15, "{found}");
+    for v in shown {
+        assert!(v["known"]["percent"].as_u64().unwrap() >= 80, "{v}");
+        assert_eq!(v["known"]["basis"], "captions");
+    }
+    assert_eq!(found["scoring"], 0);
+    assert_eq!(found["progress"]["total"], 30);
+    assert_eq!(found["progress"]["checked"], 30);
+    assert_eq!(found["progress"]["matching"], 15);
+}
+
+#[test]
+fn what_is_fetched_first_is_short_and_from_sources_that_did_well() {
+    let v = |id: &str, seconds: u32| super::helper::Video {
+        id: id.into(),
+        title: String::new(),
+        channel: String::new(),
+        duration: Some(seconds),
+        wide: false,
+    };
+    let lists = vec![
+        vec![v("a0", 100), v("a1", 20), v("a2", 60), v("shared", 5)],
+        vec![v("b0", 10), v("b1", 90), v("shared", 5)],
+        vec![v("c0", 30), v("c1", 40), v("c2", 50)],
+    ];
+    let none = std::collections::HashMap::new();
+    // Nothing known: the shortest first.
+    let got = super::scoring::order_for_test(&lists, &none);
+    assert_eq!(got[..3], ["shared", "b0", "a1"]);
+    assert_eq!(got.len(), 9, "a video in two sources once");
+    // Source c had good ones, b had bad ones: c first, b last.
+    let checked: std::collections::HashMap<String, Option<u8>> = [
+        ("c9", Some(90)),
+        ("c8", Some(85)),
+        ("b9", Some(10)),
+        ("b8", None),
+        ("b7", Some(5)),
+    ]
+    .iter()
+    .map(|(k, p)| ((*k).to_owned(), *p))
+    .collect();
+    let mut lists = lists;
+    lists[2].extend([v("c9", 1), v("c8", 1)]);
+    lists[1].extend([v("b9", 1), v("b8", 1), v("b7", 1)]);
+    let got = super::scoring::order_for_test(&lists, &checked);
+    assert_eq!(got[..3], ["c0", "c1", "c2"], "{got:?}");
+    assert_eq!(got.last().unwrap(), "b1", "{got:?}");
+}
+
+#[tokio::test]
+async fn after_a_restart_the_feed_is_there_at_once_without_asking_the_helper() {
+    let (address, kept) = fake::start();
+    let first = world_at(Folder::new(), address, kept, quick());
+    many(&first).await;
+    until("every video checked", || asked_captions(&first) >= 30).await;
+    // wait for the last row to be written
+    loop {
+        let (_, f) = get(&first, "/api/shorts").await;
+        if f["progress"]["checked"] == 30 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Same folder, a new run, and a helper that is not there at all.
+    let dir = Folder(first.dir.0.clone());
+    let second = world_at(
+        dir,
+        "127.0.0.1:1".parse().unwrap(),
+        Default::default(),
+        quick(),
+    );
+    let begun = Instant::now();
+    let (_, found) = get(&second, "/api/shorts").await;
+    let took = begun.elapsed();
+    assert_eq!(found["videos"].as_array().unwrap().len(), 15, "{found}");
+    assert_eq!(found["progress"]["checked"], 30);
+    assert!(took < Duration::from_millis(1000), "{took:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_helper_is_left_alone_for_a_while_and_then_tried_again() {
+    let (address, kept) = fake::start();
+    let slow = Timing {
+        backoff: Duration::from_millis(2500),
+        backoff_max: Duration::from_millis(2500),
+        ..quick()
+    };
+    let world = world_at(Folder::new(), address, kept, slow);
+    world.kept.lock().unwrap().fail = true;
+    many(&world).await;
+    until("five failures", || asked_captions(&world) >= 5).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let tried = asked_captions(&world);
+    assert!(
+        (5..=8).contains(&tried),
+        "gave up after five in a row: {tried}"
+    );
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
+    assert_eq!(found["progress"]["resting"], true, "{found}");
+    assert!(found["scoring"].as_u64().unwrap() >= 22);
+    // The helper comes back: scoring picks up by itself.
+    world.kept.lock().unwrap().fail = false;
+    until("recovered", || asked_captions(&world) >= 30).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sources_are_listed_again_and_new_videos_get_scored() {
+    let (address, kept) = fake::start();
+    let timing = Timing {
+        refresh: Duration::from_millis(400),
+        ..quick()
+    };
+    let world = world_at(Folder::new(), address, kept, timing);
+    many(&world).await;
+    until("first round", || asked_captions(&world) >= 30).await;
+    world.kept.lock().unwrap().more = true;
+    until("the new video is fetched", || {
+        world
+            .kept
+            .lock()
+            .unwrap()
+            .asked
+            .iter()
+            .any(|a| a == "captions: many9999999")
+    })
+    .await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
+    assert_eq!(found["progress"]["total"], 31);
 }
 
 #[tokio::test]
