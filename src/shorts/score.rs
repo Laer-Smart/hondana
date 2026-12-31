@@ -192,9 +192,15 @@ pub(super) fn distance(e: &Estimate) -> f64 {
     far
 }
 
-/// The videos in the order asked for. Equally good ones stay as the sources listed them.
+/// The least a video may be understood to show up in the best order.
+pub(super) const ENOUGH: u8 = 80;
+
+/// The videos in the order asked for. `Best` keeps only the ones understood at least `ENOUGH`
+/// per cent, nearest to that first; `Listed` shows everything, as the sources listed it. Equally
+/// good ones stay as the sources listed them.
 pub(super) fn arrange(mut scored: Vec<Scored>, order: Order) -> Vec<Scored> {
     if order == Order::Best {
+        scored.retain(|s| s.known.percent.is_some_and(|p| p >= ENOUGH));
         scored.sort_by(|a, b| distance(&a.known).total_cmp(&distance(&b.known)));
     }
     scored

@@ -204,7 +204,7 @@ async fn post(world: &World, path: &str, body: Value) -> (StatusCode, Value) {
 #[tokio::test]
 async fn without_a_helper_it_says_so() {
     let world = world(false);
-    let (status, found) = get(&world, "/api/shorts").await;
+    let (status, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(found["configured"], false);
     assert_eq!(found["videos"], json!([]));
@@ -216,7 +216,7 @@ async fn without_a_helper_it_says_so() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (_, found) = get(&world, "/api/shorts").await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(found["sources"].as_array().unwrap().len(), 1);
     assert!(
         world.kept.lock().unwrap().asked.is_empty(),
@@ -254,7 +254,7 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
     )
     .await;
 
-    let (status, found) = get(&world, "/api/shorts").await;
+    let (status, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(found["configured"], true);
     let ids: Vec<&str> = found["videos"]
@@ -294,7 +294,7 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
     assert!(asked.contains(&"search: ショート".to_owned()), "{asked:?}");
 
     // What was listed is reused for a while.
-    get(&world, "/api/shorts").await;
+    get(&world, "/api/shorts?order=listed").await;
     assert_eq!(listed(&world).len(), 2);
 
     // Removing a source takes its videos away on the next listing.
@@ -302,7 +302,7 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = post(&world, "/api/shorts/sources/remove", json!({ "id": first })).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (_, found) = get(&world, "/api/shorts").await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(found["sources"].as_array().unwrap().len(), 1);
 }
 
@@ -315,7 +315,7 @@ async fn a_broken_helper_is_an_error_not_a_crash() {
         json!({ "kind": "search", "value": "broken" }),
     )
     .await;
-    let (status, found) = get(&world, "/api/shorts").await;
+    let (status, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(found["videos"], json!([]));
     assert!(
@@ -338,7 +338,7 @@ async fn a_broken_helper_is_an_error_not_a_crash() {
         json!({ "kind": "search", "value": "x" }),
     )
     .await;
-    let (_, found) = get(&down, "/api/shorts").await;
+    let (_, found) = get(&down, "/api/shorts?order=listed").await;
     assert_eq!(found["error"], "the Shorts helper did not answer");
 }
 
@@ -381,7 +381,7 @@ async fn bad_sources_and_positions_are_refused() {
         let (status, _) = post(&world, "/api/shorts/position", json!({ "id": id })).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{id}");
     }
-    let (_, found) = get(&world, "/api/shorts").await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(found["position"], Value::Null);
     let (status, _) = post(
         &world,
@@ -390,7 +390,7 @@ async fn bad_sources_and_positions_are_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, found) = get(&world, "/api/shorts").await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(found["position"], "cccccccccc3");
 }
 
@@ -580,11 +580,8 @@ fn the_best_order_puts_four_in_five_first() {
             .map(|s| s.video.id)
             .collect()
     };
-    // Nearest first; a title is doubted; too easy after the sweet spot; hard ones last, then the unscored.
-    assert_eq!(
-        ids(score::Order::Best),
-        ["p80", "p78", "t82", "p95", "p100", "p60", "p40", "none"]
-    );
+    // Under 80 per cent and unscored videos are hidden; nearest first, a title is doubted.
+    assert_eq!(ids(score::Order::Best), ["p80", "t82", "p95", "p100"]);
     assert_eq!(
         ids(score::Order::Listed),
         ["none", "p40", "p100", "p60", "t82", "p78", "p95", "p80"]
@@ -599,17 +596,18 @@ fn the_best_order_puts_four_in_five_first() {
         .into_iter()
         .map(|s| s.video.id)
         .collect();
-    assert_eq!(got, ["x", "y", "z"]);
-    // Nothing to go on is last even when everything else is far off.
+    assert_eq!(got, ["x", "z"]);
+    // When nothing is understood enough, the best order is empty and the listed one is not.
     let bad = vec![
         one("n", Option::None, Nothing),
         one("h", Some(10), Captions),
     ];
-    let got: Vec<_> = score::arrange(bad, score::Order::Best)
+    let got: Vec<_> = score::arrange(bad.clone(), score::Order::Best)
         .into_iter()
         .map(|s| s.video.id)
         .collect();
-    assert_eq!(got, ["h", "n"]);
+    assert!(got.is_empty());
+    assert_eq!(score::arrange(bad, score::Order::Listed).len(), 2);
 }
 
 async fn wait_for_scores(world: &World) -> Value {
@@ -641,8 +639,7 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
     .await;
 
     // The first feed does not wait for captions: it answers at once with titles only.
-    let (_, first) = get(&world, "/api/shorts").await;
-    assert_eq!(first["order"], "best");
+    let (_, first) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(first["videos"].as_array().unwrap().len(), 4, "{first}");
     for v in first["videos"].as_array().unwrap() {
         assert_ne!(v["known"]["basis"], "captions", "{v}");
@@ -665,8 +662,13 @@ async fn captions_improve_the_next_feed_and_a_missing_one_falls_back_to_the_titl
 
     // The next feed is ordered by what is said, and the title-only ones keep their places after it.
     let (_, best) = get(&world, "/api/shorts").await;
+    assert_eq!(best["order"], "best");
     assert_eq!(best["videos"][0]["id"], "aaaaaaaaaa1");
     assert_eq!(best["videos"][0]["known"]["percent"], 88);
+    // Anything under 80 per cent, and anything not scored, is hidden here.
+    for v in best["videos"].as_array().unwrap() {
+        assert!(v["known"]["percent"].as_u64().unwrap() >= 80, "{v}");
+    }
     let (_, listed) = get(&world, "/api/shorts?order=listed").await;
     assert_eq!(listed["order"], "listed");
     let ids = |v: &Value| -> Vec<String> {
@@ -774,7 +776,7 @@ async fn a_hostile_title_stays_text_in_the_scored_feed() {
         json!({ "kind": "channel", "value": "@made-up" }),
     )
     .await;
-    let (_, found) = get(&world, "/api/shorts").await;
+    let (_, found) = get(&world, "/api/shorts?order=listed").await;
     let hostile = found["videos"]
         .as_array()
         .unwrap()

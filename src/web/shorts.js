@@ -8,7 +8,7 @@ const down = document.getElementById('down');
 const order = document.getElementById('order');
 const bar = document.querySelector('.bar');
 const scoring = bar.insertBefore(el0('span', { id: 'scoring', 'aria-live': 'polite' }), order);
-const NAMES = { best: 'Best for me', listed: 'As listed' };
+const NAMES = { best: '80% known', listed: 'All videos' };
 let how = 'best';
 try { how = localStorage.getItem('shorts-order') === 'listed' ? 'listed' : 'best'; } catch {}
 let poll = 0;
@@ -172,15 +172,22 @@ async function start() {
   scoring.textContent = '';
   say(el('p', { textContent: 'Looking for Shorts…' }));
   const found = await api('api/shorts?order=' + how);
-  order.hidden = !found.videos.length;
+  order.hidden = !found.configured || !found.sources.length;
   order.textContent = NAMES[how];
-  order.title = how === 'best' ? 'Nearest to understanding four words in five first. Tap for the order the sources list them in.' : 'The order the sources list them in. Tap for the best order for you.';
+  order.title = how === 'best' ? 'Only videos where you know at least 80% of the words, nearest first. Tap to show every video in the order the sources list them.' : 'The order the sources list them in. Tap for the best order for you.';
   const library = el('a', { href: 'library#shorts', textContent: 'Open the Shorts page of the library' });
   if (!found.configured) {
     return say(el('p', { textContent: 'Shorts are not set up. Set HONDANA_SHORTS to the address of the Shorts helper (deploy/shorts.sh) and start hondana again.' }), library);
   }
   if (!found.sources.length) {
     return say(el('p', { textContent: 'Add a Japanese channel or a search term to fill the feed.' }), library);
+  }
+  if (!found.videos.length && how === 'best' && !found.error) {
+    if (found.scoring) {
+      poll = setTimeout(() => start().catch(fail), 10000);
+      return say(el('p', { textContent: 'Checking how much of each video you know…' }), library);
+    }
+    return say(el('p', { textContent: 'No Short found where you know 80% of the words yet. Tap "' + NAMES.best + '" above to show every video.' }), library);
   }
   if (!found.videos.length) {
     return say(el('p', { textContent: 'No Japanese Shorts were found.' }),

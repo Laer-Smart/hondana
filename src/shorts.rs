@@ -13,7 +13,7 @@
 //!   duration, known}], sources, position, scoring, error}`; `position` is the id of the video
 //!   last on show. `known` is `{percent, basis, words}`: how much of what is said the user knows,
 //!   from the Japanese captions (`basis` "captions"), from the title and channel alone ("title"),
-//!   or not at all ("none", `percent` null). `best` (the default) puts the videos nearest to
+//!   or not at all ("none", `percent` null). `best` (the default) hides videos understood under 80 per cent and puts the rest nearest to
 //!   understanding four words in five first; `listed` keeps the order of the sources. `scoring`
 //!   is how many videos have their captions fetched in the background; the next load uses them.
 //!   Slow: the helper is asked, though what it listed is reused for ten minutes

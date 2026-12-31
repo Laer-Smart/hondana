@@ -283,11 +283,10 @@ run it in a container that cannot reach your machine or your home network; it fe
 and renews it weekly, because YouTube changes often. The helper only lists and reads captions: it never downloads a
 video.
 
-**Best for me.** Each Short shows about how much of it you know, such as "about 82% known", and
-the feed starts with the ones nearest to 80%: enough to follow, with something left to learn.
-70% to 95% is the sweet spot; Shorts you would understand under half of come last, and very
-easy ones after the sweet spot. **As listed** (a button at the top) keeps the order of your
-sources. The estimate is the share of the content words (not particles, numbers, lone kana or
+**80% known.** Each Short shows about how much of it you know, such as "about 82% known". The
+feed hides every Short where you know less than 80% of the words, and Shorts it cannot score,
+and starts with the ones nearest to 80%. **All videos** (a button at the top) shows everything in
+the order of your sources. The estimate is the share of the content words (not particles, numbers, lone kana or
 words you ignore) that you know. A word counts as known when it is marked known, has a mature
 card, or is in the N5 or N4 list of your own `jlpt.json` (see Progress); hondana ships no level
 list, and the dictionaries it imports carry none. Without the file only your own words count.

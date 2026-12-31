@@ -1217,8 +1217,8 @@ mod tests {
                     "add_short_source",
                     json!({ "kind": "channel", "value": "http://127.0.0.1/" }),
                 ),
-                call_tool(4, "list_shorts", json!({ "limit": 2 })),
-                call_tool(5, "list_shorts", json!({ "offset": 2 })),
+                call_tool(4, "list_shorts", json!({ "limit": 2, "order": "listed" })),
+                call_tool(5, "list_shorts", json!({ "offset": 2, "order": "listed" })),
                 call_tool(6, "remove_short_source", json!({ "id": 1 })),
                 call_tool(7, "remove_short_source", json!({ "id": 1 })),
                 call_tool(8, "list_shorts", json!({})),
@@ -1242,7 +1242,7 @@ mod tests {
         );
         assert_eq!(first["next_offset"], 2);
         // Nothing is known about a video yet: no estimate, and captions are being fetched.
-        assert_eq!(first["order"], "best");
+        assert_eq!(first["order"], "listed");
         assert!(first["videos"][0].get("known_percent").is_some());
         assert_eq!(first["videos"][0]["basis"], "none");
         assert_eq!(result(9)["order"], "listed");
