@@ -532,6 +532,7 @@ fn the_estimate_is_the_share_of_content_words_that_are_known() {
     let known = score::Known {
         known: ["猫", "水", "飲む"].map(String::from).into(),
         ignored: ["犬"].map(String::from).into(),
+        ..Default::default()
     };
     let text = pairs(&[("猫", 3), ("水", 1), ("走る", 1), ("犬", 5)]);
     let said = score::estimate(score::Basis::Captions, &text, &known);
@@ -550,6 +551,103 @@ fn the_estimate_is_the_share_of_content_words_that_are_known() {
     );
     let all = score::estimate(score::Basis::Captions, &pairs(&[("猫", 9)]), &known);
     assert_eq!(all.percent, Some(100));
+}
+
+/// The share understood of these words, for a learner who has these level words and a
+/// dictionary that reads 貰う as もらう.
+fn understood(levels: &[(&str, &str)], reads: &[(&str, &str)], text: &[(&str, u32)]) -> (u8, u32) {
+    let mut known = score::Known::default();
+    for (word, reading) in levels {
+        known.learn((*word).into(), (*reading).into());
+    }
+    let sounds = reads
+        .iter()
+        .map(|(w, r)| ((*w).to_owned(), vec![(*r).to_owned()]))
+        .collect();
+    let said = score::estimate_with(score::Basis::Captions, &pairs(text), &known, &sounds);
+    (said.percent.unwrap(), said.words)
+}
+
+const LEVELS: &[(&str, &str)] = &[
+    ("言う", "いう"),
+    ("出来る", "できる"),
+    ("もらう", "もらう"),
+    ("終る", "おわる"),
+    ("今日", "きょう"),
+    ("話", "はなし"),
+    ("子供", "こども"),
+    ("見る", "みる"),
+    ("三", "さん"),
+];
+const READS: &[(&str, &str)] = &[("貰う", "もらう"), ("終わる", "おわる")];
+
+#[test]
+fn grammar_the_dictionary_joins_is_understood_from_its_parts() {
+    // と言う, ことが出来る, 今日は, お話, 子供たち: each part is known or grammar.
+    let text = [
+        ("と言う", 2),
+        ("ことが出来る", 1),
+        ("今日は", 1),
+        ("お話", 1),
+        ("子供たち", 1),
+    ];
+    assert_eq!(understood(LEVELS, READS, &text), (100, 6));
+    // The same parts with one that is not known are not understood.
+    assert_eq!(
+        understood(LEVELS, READS, &[("と走る", 1), ("見る", 4)]),
+        (80, 5)
+    );
+}
+
+#[test]
+fn a_known_word_in_another_spelling_is_known() {
+    assert_eq!(
+        understood(LEVELS, READS, &[("貰う", 2), ("終わる", 2), ("できる", 1)]),
+        (100, 5)
+    );
+    // Not a lone kanji, which may be another word that sounds the same, and not without a
+    // reading from the dictionary.
+    assert_eq!(
+        understood(LEVELS, &[("庄", "さん")], &[("庄", 1), ("見る", 4)]),
+        (80, 5)
+    );
+    assert_eq!(
+        understood(LEVELS, &[], &[("貰う", 1), ("見る", 4)]),
+        (80, 5)
+    );
+}
+
+#[test]
+fn set_phrases_counters_and_honorifics_are_left_out_of_the_count() {
+    // Only 見る counts: 4 of 5 with one unknown word, whatever else is said.
+    let text = [
+        ("見る", 4),
+        ("走る", 1),
+        ("ではない", 3),
+        ("ありがとうございます", 2),
+        ("田中さん", 1),
+        ("午前中", 1),
+        ("三匹", 1),
+        ("一敗", 1),
+    ];
+    // 田中さん is 田中 (not known) with an honorific: it counts as unknown.
+    assert_eq!(understood(LEVELS, READS, &text), (67, 6));
+    // Said alone, a name tag or counter makes no estimate at all.
+    let few = score::estimate(
+        score::Basis::Captions,
+        &pairs(&[("さん", 9), ("三匹", 9)]),
+        &score::Known::default(),
+    );
+    assert_eq!(few.percent, None);
+}
+
+#[test]
+fn a_word_made_only_of_counters_that_means_something_else_is_still_a_word() {
+    // 日本人 and 人間 are words, not counted numbers.
+    assert_eq!(
+        understood(LEVELS, READS, &[("日本人", 1), ("人間", 1), ("見る", 3)]),
+        (60, 5)
+    );
 }
 
 fn one(id: &str, percent: Option<u8>, basis: score::Basis) -> score::Scored {

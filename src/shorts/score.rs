@@ -7,6 +7,11 @@
 //! user has marked or learned counts. Words the dictionary does not have (names, slang, most
 //! loanwords) are left out of both sides, which makes an estimate a little kind.
 //!
+//! The dictionary cuts some grammar into one word (と言う, ではない, 今日は, 貰う, 子供たち), so a
+//! word is also understood when it falls into known parts, a known word with a particle, お or
+//! ご, or a plural ending; when it is a known word in another spelling (貰う for もらう); or when
+//! it is a set phrase, a counter or an honorific, which are left out of the count like particles.
+//!
 //! The text is the video's Japanese captions when the helper could get them (`start` fetches
 //! them in the background and keeps the words, not the text), else its title and channel, which
 //! is a weak guide and says so. Captions and titles are strangers' text: they are only cut into
@@ -27,6 +32,7 @@ use serde::Serialize;
 
 use super::helper::{Service, Video};
 use super::sources::database;
+use crate::ai::furigana::is_kanji;
 use crate::dictionary::{self, Token};
 use crate::{progress, words};
 
@@ -100,6 +106,12 @@ pub(super) struct Known {
     pub(super) known: HashSet<String>,
     /// Words to leave out of the count: marked ignored.
     pub(super) ignored: HashSet<String>,
+    /// The readings of the level words, to tell a known word in another spelling.
+    pub(super) sounds: HashSet<String>,
+    /// The level words written in kana alone.
+    pub(super) plain: HashSet<String>,
+    /// The kanji of each level word with its reading, as `kanji/reading`.
+    pub(super) shapes: HashSet<String>,
 }
 
 impl Known {
@@ -116,10 +128,232 @@ impl Known {
                 _ => {}
             }
         }
-        found
-            .known
-            .extend(progress::level_words(&app.data, &["N5", "N4"]));
+        for (word, reading) in progress::level_entries(&app.data, &["N5", "N4"]) {
+            found.learn(word, reading);
+        }
         Ok(found)
+    }
+
+    /// A word that is known, with its reading.
+    pub(super) fn learn(&mut self, word: String, reading: String) {
+        if word == reading {
+            self.plain.insert(word.clone());
+        }
+        if has_kanji(&word) {
+            self.shapes.insert(shape(&word, &reading));
+        }
+        self.sounds.insert(reading);
+        self.known.insert(word);
+    }
+}
+
+fn has_kanji(word: &str) -> bool {
+    word.chars().any(is_kanji)
+}
+
+/// A word's kanji and its reading: the same for 終わる and 終る.
+fn shape(word: &str, reading: &str) -> String {
+    let kanji: String = word.chars().filter(|&c| is_kanji(c)).collect();
+    format!("{kanji}/{reading}")
+}
+
+/// Set phrases, honorifics and grammar the dictionary has as words. Like particles, they are
+/// neither known nor unknown.
+const GRAMMAR: &[&str] = &[
+    "ではない",
+    "ですが",
+    "ですから",
+    "でしょうか",
+    "のですか",
+    "んですよ",
+    "なんです",
+    "について",
+    "によって",
+    "として",
+    "とする",
+    "となる",
+    "である",
+    "かと",
+    "かも知れません",
+    "もん",
+    "んで",
+    "なんだ",
+    "ですね",
+    "そうです",
+    "そうか",
+    "だから",
+    "それで",
+    "それから",
+    "では",
+    "しかも",
+    "そして",
+    "しかし",
+    "だが",
+    "だって",
+    "じゃあ",
+    "ねえ",
+    "なあ",
+    "いや",
+    "えっ",
+    "あー",
+    "うーん",
+    "あら",
+    "おい",
+    "まあ",
+    "やっぱ",
+    "ばっか",
+    "って",
+    "っていう",
+    "される",
+    "すれば",
+    "にも",
+    "のこと",
+    "したい",
+    "しない",
+    "しなかった",
+    "しました",
+    "します",
+    "しよう",
+    "できない",
+    "さん",
+    "ちゃん",
+    "くん",
+    "君",
+    "様",
+    "午前",
+    "午後",
+    "正午",
+    "午前中",
+    "午後中",
+    "週間",
+    "いらっしゃいませ",
+    "すみません",
+    "すいません",
+    "済みません",
+    "ありがとう",
+    "ありがとうございます",
+    "ありがとうございました",
+    "有難う",
+    "有難うございます",
+    "有難うございました",
+    "お願いします",
+    "お願い",
+    "おはよう",
+    "こんにちは",
+    "こんばんは",
+    "さようなら",
+    "お帰り",
+    "頂きます",
+    "いただきます",
+    "ごちそうさま",
+    "ごめん",
+    "ごめんなさい",
+];
+/// Particles that join words into one dictionary entry.
+const PARTICLES: &str = "はをがにもでとへやか";
+/// Words and ends that go with a word without being one: this and that, plural, honorific.
+const GLUE: &[&str] = &["こと", "事", "そう"];
+const ENDINGS: &[&str] = &["たち", "達", "さん", "ちゃん", "くん", "様", "中"];
+const COUNTERS: &str = "年月日時分秒回個台号件人歳本枚週間円階匹杯冊度番目倍代敗勝";
+
+/// How a word counts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Verdict {
+    Known,
+    Unknown,
+    /// Grammar, a counter or a name tag: counted neither way.
+    Left,
+}
+
+/// Whether a word is a number with a counter: 3匹, 二十歳, 一敗, or when `alone`, a counter: 回.
+fn counted(word: &str, alone: bool) -> bool {
+    let number = |c: char| c.is_numeric() || "〇一二三四五六七八九十百千万億兆".contains(c);
+    let part = |c: char| number(c) || COUNTERS.contains(c) || c == '中';
+    let mut chars = word.chars();
+    let single =
+        alone && chars.next().is_some_and(|c| COUNTERS.contains(c)) && chars.next().is_none();
+    (single || word.chars().any(number)) && word.chars().all(part)
+}
+
+impl Known {
+    /// Whether the word is known as it is, or as a known word in another spelling.
+    fn spelled(&self, word: &str, sounds: &HashMap<String, Vec<String>>) -> bool {
+        if self.known.contains(word) {
+            return true;
+        }
+        if !has_kanji(word) {
+            return word.chars().count() >= 2 && self.sounds.contains(word);
+        }
+        // A lone kanji or a kanji compound with no kana is too often another word that sounds
+        // the same.
+        if word.chars().all(is_kanji) {
+            return false;
+        }
+        sounds.get(word).is_some_and(|readings| {
+            readings
+                .iter()
+                .any(|r| self.plain.contains(r) || self.shapes.contains(&shape(word, r)))
+        })
+    }
+
+    fn understand(&self, word: &str, sounds: &HashMap<String, Vec<String>>, depth: u8) -> Verdict {
+        if self.spelled(word, sounds) {
+            return Verdict::Known;
+        }
+        if GRAMMAR.contains(&word) || counted(word, depth == 0) {
+            return Verdict::Left;
+        }
+        let chars: Vec<char> = word.chars().collect();
+        if depth >= 3 || chars.len() < 2 {
+            return Verdict::Unknown;
+        }
+        let part = |from: usize, to: usize| chars[from..to].iter().collect::<String>();
+        let simple = |v: Verdict| v != Verdict::Unknown;
+        // A known word with a particle (今日は), a plural or honorific, or お and ご in front.
+        let last = chars[chars.len() - 1];
+        if PARTICLES.contains(last) {
+            let v = self.understand(&part(0, chars.len() - 1), sounds, depth + 1);
+            if simple(v) {
+                return v;
+            }
+        }
+        for ending in ENDINGS {
+            if let Some(front) = word.strip_suffix(ending).filter(|f| !f.is_empty()) {
+                let v = self.understand(front, sounds, depth + 1);
+                if simple(v) {
+                    return v;
+                }
+            }
+        }
+        if matches!(chars[0], 'お' | 'ご') {
+            let v = self.understand(&part(1, chars.len()), sounds, depth + 1);
+            if v == Verdict::Known {
+                return v;
+            }
+        }
+        // Parts that are each known or grammar (と言う, ことが出来る).
+        for at in 1..chars.len() {
+            let (front, back) = (part(0, at), part(at, chars.len()));
+            let glue = |s: &str| PARTICLES.contains(s) || GLUE.contains(&s);
+            let front = if glue(&front) {
+                Verdict::Left
+            } else {
+                self.understand(&front, sounds, depth + 1)
+            };
+            if front == Verdict::Unknown {
+                continue;
+            }
+            let back = self.understand(&back, sounds, depth + 1);
+            if back == Verdict::Unknown {
+                continue;
+            }
+            return if front == Verdict::Known || back == Verdict::Known {
+                Verdict::Known
+            } else {
+                Verdict::Left
+            };
+        }
+        Verdict::Unknown
     }
 }
 
@@ -147,16 +381,29 @@ pub(super) fn content_words(tokens: &[Token]) -> Vec<(String, u32)> {
 }
 
 /// The estimate from a text's words, or `None` basis when there are too few to say.
+#[cfg(test)]
 pub(super) fn estimate(basis: Basis, found: &[(String, u32)], known: &Known) -> Estimate {
+    estimate_with(basis, found, known, &HashMap::new())
+}
+
+/// The same, knowing how the dictionary reads the words that need it.
+pub(super) fn estimate_with(
+    basis: Basis,
+    found: &[(String, u32)],
+    known: &Known,
+    sounds: &HashMap<String, Vec<String>>,
+) -> Estimate {
     let (mut sure, mut all) = (0, 0);
     for (word, count) in found {
         if known.ignored.contains(word) {
             continue;
         }
-        all += count;
-        if known.known.contains(word) {
-            sure += count;
+        match known.understand(word, sounds, 0) {
+            Verdict::Left => continue,
+            Verdict::Known => sure += count,
+            Verdict::Unknown => {}
         }
+        all += count;
     }
     let fewest = match basis {
         Basis::Captions => MIN_CAPTION_WORDS,
@@ -285,15 +532,48 @@ fn keep(data: &Path, id: &str, words: Option<&[(String, u32)]>, later: bool) -> 
 }
 
 /// The estimate for one video from what is known about it now: no waiting.
-fn score(data: &Path, known: &Known, video: &Video, fetched: Option<&Fetched>) -> Estimate {
+fn score(
+    data: &Path,
+    known: &Known,
+    sounds: &HashMap<String, Vec<String>>,
+    video: &Video,
+    fetched: Option<&Fetched>,
+) -> Estimate {
     if let Some(words) = fetched.and_then(|f| f.words.as_deref()) {
-        let said = estimate(Basis::Captions, words, known);
+        let said = estimate_with(Basis::Captions, words, known, sounds);
         if said.percent.is_some() {
             return said;
         }
     }
     let title = format!("{}\n{}", video.title, video.channel);
-    estimate(Basis::Title, &content_words(&cut(data, &title)), known)
+    estimate_with(
+        Basis::Title,
+        &content_words(&cut(data, &title)),
+        known,
+        sounds,
+    )
+}
+
+/// How the dictionary reads the words that are not known as they stand and have kanji with
+/// kana, to see whether they are a known word in another spelling.
+fn sounds(
+    data: &Path,
+    known: &Known,
+    fetched: &HashMap<String, Fetched>,
+) -> HashMap<String, Vec<String>> {
+    let mut wanted: HashSet<&str> = HashSet::new();
+    for word in fetched
+        .values()
+        .filter_map(|f| f.words.as_deref())
+        .flatten()
+    {
+        let word = word.0.as_str();
+        if has_kanji(word) && !word.chars().all(is_kanji) && !known.known.contains(word) {
+            wanted.insert(word);
+        }
+    }
+    let wanted: Vec<&str> = wanted.into_iter().collect();
+    dictionary::readings(data, &wanted)
 }
 
 /// All the videos scored from what is known now, and which of them to fetch captions for: the
@@ -311,10 +591,11 @@ pub(super) fn scored(
         .take(PER_BUILD)
         .map(|v| v.id.clone())
         .collect();
+    let sounds = sounds(data, known, &fetched);
     let scored = videos
         .into_iter()
         .map(|video| Scored {
-            known: score(data, known, &video, fetched.get(&video.id)),
+            known: score(data, known, &sounds, &video, fetched.get(&video.id)),
             video,
         })
         .collect();
