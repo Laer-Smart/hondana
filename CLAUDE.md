@@ -28,6 +28,26 @@ done, drive it the way a person would: the page in a browser at 390x844 and at d
 the request an agent would send. Say what you saw, and say what you did not check. When a check
 fails, doubt the check before the system. A report from another agent is a claim: verify it.
 
+### Before you say "live" or "done"
+- Open the page the way the person will: the deployed address, the proxy's headers (it rewrites
+  `Host`), 390x844 first. Take a screenshot and look at it. Nothing may sit on top of an
+  embedded player's own controls.
+- A feature that lives on someone else's data (YouTube, Suwayomi, a source) is tried once on
+  the real service from the server before you announce it. A fake only proves the plumbing.
+- Never ship a state you already know looks broken (an empty feed, a "checking…" wait). Fix it
+  first, or say so before deploying, not after.
+
+## Do what was asked
+- A rule the person states ("only videos I understand 80% of") is built exactly, with no
+  escape button or softer default. Ranking is not filtering. If two readings are possible and
+  the cost of a wrong guess is more than a few minutes, ask once; otherwise take the literal one.
+- Asking to have something "on the server" is permission to deploy it with
+  `scripts/deploy.sh`. Do not ask again. Do not ask whether to continue a job already given.
+- When the person writes short, urgent messages, stop explaining: do the work, answer in three
+  lines, say what you did not check.
+- Commit and push each working step on its own; do not hold changes back to batch them.
+- Hand a delegated job its requirement in the person's own words, not a paraphrase.
+
 ## When a mistake repeats
 Fix it at the strongest level that works: make it impossible in the design or types, else a lint
 or `scripts/check.sh` whose message names the fix, else a test, and only then a sentence here.
@@ -48,6 +68,14 @@ or `scripts/check.sh` whose message names the fix, else a test, and only then a 
   build, what not to touch, and how to prove it. See `.claude/agents/builder.md`.
 - Plain words and short sentences, in the app, the docs and the commits. Lead with what changes
   for the person using it.
+
+## Deploying
+`HONDANA_SERVER=root@host scripts/deploy.sh` installs the CI release built from HEAD;
+`scripts/deploy.sh local` builds here when CI is queued. It backs up the old binary, restarts,
+and checks the page through the proxy headers. The server's address and its notes are not in
+this repo: see the project memory.
+Loopback ports on the server: 4600 hondana, 4590 Suwayomi, 4580 sign-in proxy, 4570 Shorts
+helper, 4567 miwayomi. Pick a free one before adding a service.
 
 ## Commands
 - `scripts/check.sh` runs everything that must pass before a push.

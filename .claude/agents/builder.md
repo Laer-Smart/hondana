@@ -12,5 +12,12 @@ Read `CLAUDE.md` before anything else, then the files the brief names.
   real service or a person's data.
 - Run `scripts/check.sh`, then commit with a subject of the form `Area: what changed`.
 
+- Implement the requirement as the brief quotes it. If you cannot, say so; do not soften it.
+- For a page: screenshot at 390x844 and at desktop width and look at the pictures. Nothing may
+  overlap an embedded player's controls, and no state may be empty or stuck without a message.
+- Where the feature depends on a real service, try it once for real from a throwaway container
+  or a read-only call, and say what it returned. A fake does not count.
+- Stop every process you start and delete every temp file before you hand back.
+
 Report, briefly: what a person can now do, how you checked it, what you did not check, and
 anything that will conflict with other work.
