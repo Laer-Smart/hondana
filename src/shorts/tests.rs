@@ -1092,6 +1092,12 @@ fn english_and_machine_made_videos_are_left_out() {
     assert!(!keep(&made("AI 音声で読むニュース", "Made-up", Some(60.0))));
     assert!(!keep(&made("ずんだもんの日本語", "Made-up", Some(60.0))));
     assert!(!keep(&made("英語で話す日本語", "Made-up", Some(60.0))));
+    assert!(!keep(&made(
+        "いらっしゃいませ！One minute Japanese lesson",
+        "Made-up",
+        Some(60.0)
+    )));
+    assert!(!keep(&made("やさしい日本語", "みみ English", Some(60.0))));
     // Japanese with a little Latin, and "ai" inside another word, stay.
     assert!(keep(&made(
         "JLPT N5 ゆっくり日本語会話",

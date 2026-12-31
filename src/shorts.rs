@@ -115,6 +115,7 @@ fn scored(
     let videos: Vec<_> = videos
         .into_iter()
         .filter(|v| !gone.contains(&v.id) && !banned.contains(&v.channel))
+        .filter(|v| helper::clean_text(&v.title, &v.channel))
         .collect();
     let known = score::Known::load(app)?;
     let total = videos.len();

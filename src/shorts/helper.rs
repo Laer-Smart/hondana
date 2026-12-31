@@ -85,9 +85,37 @@ pub(super) fn keep(c: &Candidate) -> bool {
 /// Titles that give a video away as not for this: mostly Latin letters (an English or
 /// bilingual lesson), or words for English, subtitles, or machine-made voices.
 fn clean(c: &Candidate) -> bool {
-    let text = format!("{} {}", c.title, c.channel);
+    clean_text(&c.title, &c.channel)
+}
+
+/// Three English words in a row, as in a translated title.
+fn has_english_phrase(title: &str) -> bool {
+    let (mut words, mut in_word) = (0, false);
+    for ch in title.chars() {
+        if ch.is_ascii_alphabetic() {
+            if !in_word {
+                words += 1;
+                in_word = true;
+            }
+            if words >= 3 {
+                return true;
+            }
+        } else if ch == ' ' {
+            in_word = false;
+        } else {
+            (words, in_word) = (0, false);
+        }
+    }
+    false
+}
+
+pub(super) fn clean_text(title: &str, channel: &str) -> bool {
+    if has_english_phrase(title) {
+        return false;
+    }
+    let text = format!("{title} {channel}");
     // The share is the title's: a channel's name is often written in Latin letters.
-    let (latin, letters) = c.title.chars().fold((0u32, 0u32), |(l, a), ch| {
+    let (latin, letters) = title.chars().fold((0u32, 0u32), |(l, a), ch| {
         (
             l + u32::from(ch.is_ascii_alphabetic()),
             a + u32::from(ch.is_alphabetic()),
