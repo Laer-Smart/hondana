@@ -111,6 +111,11 @@ fn scored(
     } else {
         (Vec::new(), None)
     };
+    let (gone, banned) = sources::hidden(&app.data)?;
+    let videos: Vec<_> = videos
+        .into_iter()
+        .filter(|v| !gone.contains(&v.id) && !banned.contains(&v.channel))
+        .collect();
     let known = score::Known::load(app)?;
     let total = videos.len();
     let (scored, missing) = score::scored(&app.data, &known, videos)?;
@@ -218,6 +223,32 @@ async fn remove(
 }
 
 #[derive(Deserialize)]
+struct Hide {
+    id: Option<String>,
+    channel: Option<String>,
+}
+
+/// Hides a video, or all the videos of a channel, from the feed for good.
+async fn hide(State(app): State<Shared>, Json(h): Json<Hide>) -> Reply {
+    blocking(move || {
+        match (h.id.as_deref(), h.channel.as_deref()) {
+            (Some(id), None) if valid_id(id) => sources::hide(&app.data, "video", id)?,
+            (None, Some(name)) if !name.trim().is_empty() && name.chars().count() <= 200 => {
+                sources::hide(&app.data, "channel", name)?;
+            }
+            _ => {
+                return Ok(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "give a video id, or a channel name, not both",
+                ));
+            }
+        }
+        Ok(StatusCode::NO_CONTENT.into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct Position {
     id: String,
 }
@@ -260,6 +291,7 @@ pub(crate) fn router_with(helper: Handle) -> Router<Shared> {
         .route("/api/shorts/scores", get(scores))
         .route("/api/shorts/sources", get(list).post(add))
         .route("/api/shorts/sources/remove", post(remove))
+        .route("/api/shorts/hide", post(hide))
         .route("/api/shorts/position", post(position))
         .route_layer(middleware::from_fn(cards_api::same_site))
         .layer(Extension(helper))

@@ -55,15 +55,18 @@ fn japanese_letters_are_found() {
 fn japanese_short_videos_are_kept() {
     // Japanese by its letters, in the title or in the channel's name.
     assert!(keep(&made("今日のごはん", "Made-up", Some(45.0))));
-    assert!(keep(&made("Lunch", "つくりもの", Some(45.0))));
+    // An English title is left out even from a Japanese channel.
+    assert!(!keep(&made("Lunch", "つくりもの", Some(45.0))));
     // Japanese by what YouTube says.
-    let mut said = made("Lunch", "Made-up", Some(45.0));
-    said.language = Some("ja".into());
-    assert!(keep(&said));
-    said.language = Some("ja-JP".into());
-    assert!(keep(&said));
+    let mut said = made("Lunch ごはんの時間です", "Made-up", Some(45.0));
     said.language = Some("en".into());
-    assert!(!keep(&said));
+    assert!(keep(&said), "Japanese letters in the title are enough");
+    let mut said = made("Quick lunch tips today", "Made-up", Some(45.0));
+    said.language = Some("ja".into());
+    assert!(
+        !keep(&said),
+        "an English title is left out whatever it says"
+    );
     // Any video up to twenty minutes, or listed as a Short.
     assert!(keep(&made("今日のごはん", "", Some(180.0))));
     assert!(keep(&made("今日のごはん", "", Some(240.0))));
@@ -288,7 +291,8 @@ async fn the_feed_is_the_japanese_short_videos_of_every_source() {
         "{found}"
     );
     assert_eq!(
-        found["videos"][2]["title"], "<img src=x onerror=alert(1)> こんにちは",
+        found["videos"][2]["title"],
+        "<img src=x onerror=alert(1)> こんにちは、今日はいい天気ですね、ありがとう",
         "kept as text"
     );
     assert_eq!(found["videos"][0]["duration"], 30);
@@ -1064,7 +1068,72 @@ async fn a_hostile_title_stays_text_in_the_scored_feed() {
         .iter()
         .find(|v| v["id"] == "cccccccccc3")
         .unwrap();
-    assert_eq!(hostile["title"], "<img src=x onerror=alert(1)> こんにちは");
+    assert_eq!(
+        hostile["title"],
+        "<img src=x onerror=alert(1)> こんにちは、今日はいい天気ですね、ありがとう"
+    );
     assert!(hostile["known"]["percent"].is_null() || hostile["known"]["percent"].is_number());
     wait_for_scores(&world).await;
+}
+
+#[test]
+fn english_and_machine_made_videos_are_left_out() {
+    // Mostly Latin letters, or the words that give them away.
+    assert!(!keep(&made(
+        "Learn Japanese ひらがな fast",
+        "English Corner",
+        Some(60.0)
+    )));
+    assert!(!keep(&made(
+        "日本語の挨拶 English subtitles",
+        "Made-up",
+        Some(60.0)
+    )));
+    assert!(!keep(&made("AI 音声で読むニュース", "Made-up", Some(60.0))));
+    assert!(!keep(&made("ずんだもんの日本語", "Made-up", Some(60.0))));
+    assert!(!keep(&made("英語で話す日本語", "Made-up", Some(60.0))));
+    // Japanese with a little Latin, and "ai" inside another word, stay.
+    assert!(keep(&made(
+        "JLPT N5 ゆっくり日本語会話",
+        "Made-up",
+        Some(60.0)
+    )));
+    assert!(keep(&made(
+        "はたらく日本語 挨拶",
+        "Fuji Center ふじ",
+        Some(60.0)
+    )));
+}
+
+#[tokio::test]
+async fn a_hidden_video_or_channel_leaves_the_feed_for_good() {
+    let world = world(true);
+    post(
+        &world,
+        "/api/shorts/sources",
+        json!({ "kind": "channel", "value": "@made-up" }),
+    )
+    .await;
+    let (_, before) = get(&world, "/api/shorts?order=listed").await;
+    let count = before["videos"].as_array().unwrap().len();
+    assert!(count >= 2, "{before}");
+    let id = before["videos"][0]["id"].as_str().unwrap().to_owned();
+    let (status, _) = post(&world, "/api/shorts/hide", json!({ "id": id })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, after) = get(&world, "/api/shorts?order=listed").await;
+    assert_eq!(after["videos"].as_array().unwrap().len(), count - 1);
+    let channel = after["videos"][0]["channel"].as_str().unwrap().to_owned();
+    let (status, _) = post(&world, "/api/shorts/hide", json!({ "channel": channel })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, gone) = get(&world, "/api/shorts?order=listed").await;
+    assert!(gone["videos"].as_array().unwrap().is_empty(), "{gone}");
+    // Not a video id, nothing, or both: refused.
+    for body in [
+        json!({ "id": "x" }),
+        json!({}),
+        json!({ "id": id, "channel": "a" }),
+    ] {
+        let (status, _) = post(&world, "/api/shorts/hide", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }

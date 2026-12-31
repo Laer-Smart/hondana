@@ -194,6 +194,20 @@ down.onclick = () => go(1);
 // A click in a player gives it the keyboard; the arrow keys are for moving between Shorts.
 addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName === 'IFRAME' && feed.focus({ preventScroll: true }), 0));
 
+// Hides the video on show, or all of its channel, for good, and goes on to the next one.
+async function hide(what) {
+  const v = videos[here];
+  if (!v) return;
+  const next = videos[here + 1] || videos[here - 1];
+  try {
+    if (next) await api('api/shorts/position', { id: next.id });
+    await api('api/shorts/hide', what === 'channel' ? { channel: v.channel } : { id: v.id });
+    await start();
+  } catch (e) { fail(e); }
+}
+document.getElementById('hide-video').onclick = () => hide('video');
+document.getElementById('hide-channel').onclick = () => hide('channel');
+
 function fail(e) {
   say(el('p', { className: 'error', textContent: e.message }), el('a', { href: 'library#shorts', textContent: 'Back to the library' }));
 }
@@ -220,12 +234,14 @@ function empty(found) {
 }
 
 async function start() {
+  document.getElementById('hide').hidden = true;
   clearTimeout(poll);
   scoring.textContent = '';
   // What is kept answers at once: the "looking" text only shows if that takes a moment.
   const waiting = setTimeout(() => say(el('p', { textContent: 'Looking for Shorts…' })), 600);
   const found = await api('api/shorts?order=' + how).finally(() => clearTimeout(waiting));
   if (!found.videos.length) return empty(found);
+  document.getElementById('hide').hidden = false;
   draw(found);
 }
 

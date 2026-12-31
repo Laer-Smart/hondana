@@ -1,6 +1,7 @@
 //! The channels and search terms the feed is made from, and the place left in it, in
 //! `shorts.db` in the data folder. What a person types is checked here before it is kept.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -49,7 +50,9 @@ pub(super) fn database(data: &Path) -> Result<Connection> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS sources (id INTEGER PRIMARY KEY, kind TEXT NOT NULL,
          value TEXT NOT NULL, UNIQUE (kind, value));
-         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS hidden (kind TEXT NOT NULL, value TEXT NOT NULL,
+         UNIQUE (kind, value))",
     )?;
     Ok(db)
 }
@@ -117,6 +120,32 @@ pub(super) fn add(data: &Path, kind: Kind, value: &str) -> Result<Result<Source,
 
 pub(super) fn remove(data: &Path, id: i64) -> Result<bool> {
     Ok(database(data)?.execute("DELETE FROM sources WHERE id = ?1", [id])? > 0)
+}
+
+/// Hides a video (kind "video", its id) or every video of a channel (kind "channel", its name)
+/// from the feed for good.
+pub(super) fn hide(data: &Path, kind: &str, value: &str) -> Result<()> {
+    database(data)?.execute(
+        "INSERT OR IGNORE INTO hidden VALUES (?1, ?2)",
+        [kind, value],
+    )?;
+    Ok(())
+}
+
+/// The ids of the hidden videos and the names of the hidden channels.
+pub(super) fn hidden(data: &Path) -> Result<(HashSet<String>, HashSet<String>)> {
+    let db = database(data)?;
+    let mut query = db.prepare("SELECT kind, value FROM hidden")?;
+    let (mut videos, mut channels) = (HashSet::new(), HashSet::new());
+    for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (kind, value) = row?;
+        if kind == "video" {
+            videos.insert(value);
+        } else {
+            channels.insert(value);
+        }
+    }
+    Ok((videos, channels))
 }
 
 /// The id of the video last on show.

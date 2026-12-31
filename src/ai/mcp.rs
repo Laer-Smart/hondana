@@ -747,7 +747,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 43);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 44);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");

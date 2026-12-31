@@ -47,6 +47,15 @@ pub(super) fn tools() -> Vec<Value> {
             json!({ "id": { "type": "integer", "description": "The source id from list_shorts" } }),
             &["id"],
         )),
+        destructive(tool(
+            "hide_short",
+            "CHANGES the feed: hide one video (its id from list_shorts) or every video of a \
+             channel (its name from list_shorts) for good, such as AI-made or English-text videos.",
+            false,
+            json!({ "id": { "type": "string", "description": "A video id" },
+                    "channel": { "type": "string", "description": "A channel name, as listed" } }),
+            &[],
+        )),
     ]
 }
 
@@ -55,6 +64,7 @@ pub(super) fn call(env: &Env, name: &str, args: Value) -> Option<Result<Value>> 
         "list_shorts" => list(env, args),
         "add_short_source" => add(env, args),
         "remove_short_source" => remove(env, args),
+        "hide_short" => hide(env, args),
         _ => return None,
     })
 }
@@ -127,4 +137,8 @@ struct Remove {
 fn remove(env: &Env, args: Value) -> Result<Value> {
     let a: Remove = super::arguments(args)?;
     post(env, "/api/shorts/sources/remove", &json!({ "id": a.id }))
+}
+
+fn hide(env: &Env, args: Value) -> Result<Value> {
+    post(env, "/api/shorts/hide", &args)
 }

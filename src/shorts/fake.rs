@@ -38,13 +38,13 @@ fn found(what: &str, searched: &str, more: bool) -> Vec<Value> {
         video("bbbbbbbbbb2", "English only", "Made-up Channel", Some(20)),
         video(
             "cccccccccc3",
-            "<img src=x onerror=alert(1)> こんにちは",
+            "<img src=x onerror=alert(1)> こんにちは、今日はいい天気ですね、ありがとう",
             "Made-up",
             Some(15),
         ),
         video("dddddddddd4", "長い動画", "Made-up", Some(900)),
         video("bad id!", "不正なID", "Made-up", Some(10)),
-        video("eeeeeeeeee5", "english title", "Made-up", Some(40)),
+        video("eeeeeeeeee5", "ひらがなのタイトル", "Made-up", Some(40)),
         video("ffffffffff6", "ひらがな", "Made-up", None),
     ];
     all[5]["language"] = "ja".into();

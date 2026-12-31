@@ -79,6 +79,46 @@ fn is_japanese_language(language: &str) -> bool {
 /// Whether a video belongs in the feed: Japanese (the language it says, or Japanese letters in
 /// the title or channel) and not endless (up to twenty minutes, or listed as a Short).
 pub(super) fn keep(c: &Candidate) -> bool {
+    clean(c) && wanted(c)
+}
+
+/// Titles that give a video away as not for this: mostly Latin letters (an English or
+/// bilingual lesson), or words for English, subtitles, or machine-made voices.
+fn clean(c: &Candidate) -> bool {
+    let text = format!("{} {}", c.title, c.channel);
+    // The share is the title's: a channel's name is often written in Latin letters.
+    let (latin, letters) = c.title.chars().fold((0u32, 0u32), |(l, a), ch| {
+        (
+            l + u32::from(ch.is_ascii_alphabetic()),
+            a + u32::from(ch.is_alphabetic()),
+        )
+    });
+    if letters > 0 && f64::from(latin) / f64::from(letters) > 0.5 {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    const WORDS: [&str; 10] = [
+        "english",
+        "英語",
+        "英会話",
+        "bilingual",
+        "subtitle",
+        "字幕",
+        "生成",
+        "ずんだもん",
+        "voicevox",
+        "ai voice",
+    ];
+    if WORDS.iter().any(|w| lower.contains(w)) {
+        return false;
+    }
+    // "AI" as a word of its own: not the letters inside other words.
+    !lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|w| w == "ai")
+}
+
+fn wanted(c: &Candidate) -> bool {
     let japanese = c.language.as_deref().is_some_and(is_japanese_language)
         || has_japanese(&c.title)
         || has_japanese(&c.channel);
