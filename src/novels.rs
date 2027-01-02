@@ -30,10 +30,10 @@ const DECK: &str = "Novels";
 /// Paragraphs looked up in one request.
 const MAX_ASKED: usize = 30;
 
-pub(crate) struct Error(StatusCode, String);
+pub(crate) struct Error(pub(crate) StatusCode, pub(crate) String);
 
 impl Error {
-    fn not_found() -> Self {
+    pub(crate) fn not_found() -> Self {
         Self(StatusCode::NOT_FOUND, "not found".into())
     }
 }
@@ -47,7 +47,7 @@ impl std::fmt::Display for Error {
 /// What is wrong with a book is worth telling; anything else is not.
 impl From<anyhow::Error> for Error {
     fn from(e: anyhow::Error) -> Self {
-        eprintln!("novels: {e:#}");
+        eprintln!("files: {e:#}");
         if e.chain().any(|c| c.is::<std::io::Error>()) {
             return Self(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -80,10 +80,10 @@ impl IntoResponse for Error {
     }
 }
 
-type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 /// One file name, and nothing that leads elsewhere.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 250
         && !name.starts_with('.')
@@ -92,7 +92,7 @@ fn is_name(name: &str) -> bool {
 }
 
 /// A name for a file being written. The dot keeps it off the shelf.
-fn part(folder: &Path) -> PathBuf {
+pub(crate) fn part(folder: &Path) -> PathBuf {
     static WRITTEN: AtomicU64 = AtomicU64::new(0);
     let number = WRITTEN.fetch_add(1, Ordering::Relaxed);
     folder.join(format!(".part-{}-{number}", std::process::id()))
@@ -111,7 +111,7 @@ fn folder(data: &Path) -> PathBuf {
     data.join("novels")
 }
 
-fn title_of(name: &str) -> &str {
+pub(crate) fn title_of(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
@@ -243,7 +243,9 @@ fn sentence(words: &[&str], token: usize) -> (String, usize) {
 
 // ---------- HTTP ----------
 
-async fn blocking(work: impl FnOnce() -> Result<Response> + Send + 'static) -> Result<Response> {
+pub(crate) async fn blocking(
+    work: impl FnOnce() -> Result<Response> + Send + 'static,
+) -> Result<Response> {
     tokio::task::spawn_blocking(work)
         .await
         .map_err(anyhow::Error::from)?
@@ -392,24 +394,29 @@ struct Upload {
     name: String,
 }
 
-/// Keeps an uploaded book under its own name, or a numbered one: nothing is overwritten.
-/// A file that cannot be read as a book is not kept.
-fn add(data: &Path, name: &str, mut bytes: impl Read) -> Result<String> {
+/// Keeps an uploaded file in `root` under its own name, or a numbered one: nothing is
+/// overwritten. `ending` is the file's, without the dot. A file `check` refuses is not kept.
+pub(crate) fn keep(
+    root: &Path,
+    name: &str,
+    ending: &str,
+    mut bytes: impl Read,
+    check: impl FnOnce(&Path) -> Result<()>,
+) -> Result<String> {
     // Only the last part of whatever was sent, so it cannot point anywhere.
     let last = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let stem: String = last
-        .strip_suffix(".epub")
-        .or_else(|| last.strip_suffix(".EPUB"))
-        .unwrap_or(last)
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(60)
-        .collect();
+    let stem: String = match last.rsplit_once('.') {
+        Some((stem, e)) if e.eq_ignore_ascii_case(ending) => stem,
+        _ => last,
+    }
+    .chars()
+    .filter(|c| !c.is_control())
+    .take(60)
+    .collect();
     let stem = stem.trim_start_matches(['.', ' ']).trim_end();
-    let stem = if stem.is_empty() { "novel" } else { stem };
-    let root = folder(data);
-    std::fs::create_dir_all(&root)?;
-    let part = part(&root);
+    let stem = if stem.is_empty() { "untitled" } else { stem };
+    std::fs::create_dir_all(root)?;
+    let part = part(root);
     let kept = (|| {
         let mut file = OpenOptions::new()
             .write(true)
@@ -417,11 +424,11 @@ fn add(data: &Path, name: &str, mut bytes: impl Read) -> Result<String> {
             .open(&part)?;
         std::io::copy(&mut bytes, &mut file)?;
         file.flush()?;
-        Book::open(&part)?;
+        check(&part)?;
         for n in 1..100 {
             let name = match n {
-                1 => format!("{stem}.epub"),
-                _ => format!("{stem}-{n}.epub"),
+                1 => format!("{stem}.{ending}"),
+                _ => format!("{stem}-{n}.{ending}"),
             };
             // A hard link is never made over an existing file.
             match std::fs::hard_link(&part, root.join(&name)) {
@@ -432,11 +439,18 @@ fn add(data: &Path, name: &str, mut bytes: impl Read) -> Result<String> {
         }
         Err(Error(
             StatusCode::CONFLICT,
-            "too many books with that name".into(),
+            "too many files with that name".into(),
         ))
     })();
     let _ = std::fs::remove_file(&part);
     kept
+}
+
+fn add(data: &Path, name: &str, bytes: impl Read) -> Result<String> {
+    keep(&folder(data), name, "epub", bytes, |path| {
+        Book::open(path)?;
+        Ok(())
+    })
 }
 
 async fn upload(

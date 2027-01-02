@@ -92,4 +92,5 @@ helper, 4567 miwayomi. Pick a free one before adding a service.
 - `src/library.rs`, `src/library/` manga library and reader: local files and Suwayomi-Server
 - `src/anime.rs`, `src/anime/` player: local files and miwayomi; subtitles, source answers and video addresses are untrusted
 - `src/shorts.rs`, `src/shorts/` Japanese YouTube Shorts feed: a yt-dlp helper (`deploy/shorts.sh`) lists, the browser plays in an embed; helper answers are untrusted
+- `src/games.rs`, `src/web/play.js`, `src/web/mgba/` Game Boy Advance games: mGBA in the browser (vendored, unchanged, see NOTICE), ROMs and saves in the data folder
 - `src/dictionary/` Yomitan import, lookup, deinflection

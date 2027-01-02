@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16161a">
+<title>Game · hondana</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="touch-icon.png">
+<link rel="stylesheet" href="play.css">
+<header>
+  <a href="library#games">‹ Library</a>
+  <h1 id="title"></h1>
+  <span id="state" role="status"></span>
+</header>
+<main>
+  <div id="screen">
+    <canvas id="canvas" width="240" height="160" tabindex="-1" aria-label="Game screen"></canvas>
+    <div id="cover"><p id="say">Loading…</p><button type="button" id="start" hidden>Play</button></div>
+  </div>
+  <div id="pad" aria-label="Game buttons">
+    <button type="button" data-key="L" class="l">L</button>
+    <button type="button" data-key="R" class="r">R</button>
+    <div id="cross" role="group" aria-label="Direction pad"><i class="up"></i><i class="down"></i><i class="left"></i><i class="right"></i></div>
+    <div class="ab"><button type="button" data-key="B" class="b">B</button><button type="button" data-key="A" class="a">A</button></div>
+    <div class="menu"><button type="button" data-key="Select">Select</button><button type="button" data-key="Start">Start</button></div>
+  </div>
+  <p class="keys">Arrow keys move · X is A · Z is B · A and S are L and R · Enter is Start · Backspace is Select</p>
+</main>
+<script type="module" src="play.js"></script>

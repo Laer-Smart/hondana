@@ -306,6 +306,20 @@ talks to YouTube while you watch, as it would on youtube.com. hondana allows tha
 only. Agents use the API described at the top of `src/shorts.rs`, or the `list_shorts`,
 `add_short_source` and `remove_short_source` tools.
 
+## Games
+
+**Library, Games** plays Game Boy Advance games in the browser. Tap **Add GBA ROM** and pick a
+`.gba` file of your own (32 MB at most, unpacked), or put it in `games/` in the data folder.
+hondana comes with no games. On a phone there are buttons on the screen, upright or on its side;
+with a keyboard, the arrow keys move, X is A, Z is B, A and S are L and R, Enter is Start and
+Backspace is Select.
+
+When you save inside the game, the save is sent to hondana, and the game goes on from there on
+any device. Saves are in `game-saves/` in the data folder, with the one before it as `.bak`.
+There are no save states yet: what you did since the last save in the game is lost when you
+close the page. The emulator is [mGBA](https://mgba.io), built into hondana. It needs https (or
+localhost). Agents use `list_games`, or the API at the top of `src/games.rs`.
+
 ## Roadmap
 
 In the order needed to stop using Manatan:

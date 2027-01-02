@@ -1,0 +1,59 @@
+/* The game page. Upright: the screen on top, the buttons under it. On its side: the screen in
+   the middle, the buttons left and right of it. Nothing covers the picture. */
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #16161a; color: #eee; font: 15px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Arial, sans-serif }
+body { display: flex; flex-direction: column; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+[hidden] { display: none !important }
+header { flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px }
+header a { display: flex; align-items: center; min-height: 44px; padding: 0 8px; color: #eee; font-size: 16px; text-decoration: none; white-space: nowrap }
+h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 14px; font-weight: 500; color: #aaa; text-overflow: ellipsis; white-space: nowrap }
+#state { font-size: 13px; color: #aaa; white-space: nowrap }
+#state.bad { color: #ffb4a9 }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center }
+#screen { position: relative; flex: none; width: min(100%, calc((100dvh - 120px) * 1.5)); aspect-ratio: 3 / 2; background: #000 }
+/* The emulator sets a size of its own on the canvas. */
+#canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: pixelated; outline: none }
+#cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: #000c; text-align: center }
+#cover p { margin: 0; max-width: 30em }
+#start { min-width: 140px; min-height: 52px; border: 0; border-radius: 26px; background: #2383e2; color: #fff; font: inherit; font-size: 18px; font-weight: 600; cursor: pointer }
+.keys { margin: 12px; font-size: 13px; color: #999; text-align: center }
+#pad { display: none }
+#pad button { border: 0; background: #34343c; color: #eee; font: inherit; font-weight: 600; touch-action: none }
+#pad .on { background: #6a6a78 }
+.ab button { width: 76px; height: 76px; border-radius: 50%; font-size: 22px }
+#pad .l, #pad .r { height: 48px; border-radius: 12px }
+.menu button { min-width: 84px; height: 44px; border-radius: 22px; font-size: 14px }
+.ab { display: flex; align-items: center; gap: 14px; touch-action: none }
+.ab .a { margin-bottom: 44px }
+.ab .b { margin-top: 44px }
+.menu { display: flex; justify-content: center; gap: 16px }
+#cross { position: relative; width: 156px; height: 156px; touch-action: none }
+#cross i { position: absolute; background: #34343c }
+#cross .up, #cross .down { left: 52px; width: 52px; height: 54px }
+#cross .left, #cross .right { top: 52px; width: 54px; height: 52px }
+#cross .up { top: 0; border-radius: 10px 10px 0 0 }
+#cross .down { bottom: 0; border-radius: 0 0 10px 10px }
+#cross .left { left: 0; border-radius: 10px 0 0 10px }
+#cross .right { right: 0; border-radius: 0 10px 10px 0 }
+@media (any-pointer: coarse) {
+  .keys { display: none }
+  #pad { flex: 1; width: 100%; max-width: 520px; display: grid; grid-template: "l r" 48px "cross ab" 1fr "menu menu" 44px / 1fr 1fr; gap: 12px; padding: 14px 14px 20px; align-items: center; justify-items: center }
+  #pad .l { grid-area: l; width: 100%; justify-self: start }
+  #pad .r { grid-area: r; width: 100%; justify-self: end }
+  #cross { grid-area: cross }
+  .ab { grid-area: ab }
+  .menu { grid-area: menu }
+}
+@media (any-pointer: coarse) and (orientation: landscape) {
+  header { height: 40px }
+  main { display: grid; grid-template-columns: minmax(172px, 1fr) auto minmax(180px, 1fr); align-items: stretch }
+  #pad { display: contents }
+  #screen { grid-area: 1 / 2 / 4 / 3; align-self: center; width: min(100vw - 372px, (100dvh - 52px) * 1.5) }
+  #pad .l { grid-area: 1 / 1; width: 120px; margin: 4px 12px; justify-self: start }
+  #pad .r { grid-area: 1 / 3; width: 120px; margin: 4px 12px; justify-self: end }
+  #cross { grid-area: 2 / 1; align-self: center; justify-self: center }
+  .ab { grid-area: 2 / 3; align-self: center; justify-self: center }
+  .menu { grid-area: 3 / 3; align-self: end; gap: 8px; margin-bottom: 8px }
+  .menu button { min-width: 78px }
+}
+a:focus-visible, button:focus-visible { outline: 2px solid #8cc4ff; outline-offset: 2px }

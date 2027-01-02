@@ -1,7 +1,7 @@
 // The shelf, search and a manga's page. The address after # is the view:
 // #  #add  #extensions  #source?s=&q=&p=  #manga?m=      (#read?m=&c= is the reader's old address)
 // #anime  #anime-add  #anime-extensions  #anime-source?s=&q=&p=
-// #shorts
+// #shorts  #games
 const main = document.getElementById('main');
 const BATCH = 100; // chapters drawn at a time
 let visit = 0; // counts views shown, so a slow answer cannot draw over a newer one
@@ -51,7 +51,7 @@ function tile(manga, badge, said) {
   return el('li', {}, link);
 }
 
-const KINDS = { manga: ['Manga', '#'], novels: ['Light novels', '#novels'], anime: ['Anime', '#anime'], shorts: ['Shorts', '#shorts'] };
+const KINDS = { manga: ['Manga', '#'], novels: ['Light novels', '#novels'], anime: ['Anime', '#anime'], shorts: ['Shorts', '#shorts'], games: ['Games', '#games'] };
 
 // Marks the kind on show, in the sidebar and in the tabs.
 function tabs(kind) {
@@ -403,7 +403,7 @@ function route() {
   watcher?.disconnect();
   document.title = 'Library · hondana';
   main.replaceChildren(note('Loading…'));
-  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime, shorts,
+  const views = { add: sources, extensions, source: search, manga, novels: novelShelf, anime, shorts, games: gameShelf,
     'anime-add': animeSources, 'anime-source': animeSearch, 'anime-extensions': animeExtensions };
   (views[view] || library)(current, params).catch(e => {
     if (current()) main.replaceChildren(view?.startsWith('anime') ? back('#anime', 'Anime') : back('#', 'Library'), note(e.message, 'error'));

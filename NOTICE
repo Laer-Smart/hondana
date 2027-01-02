@@ -26,3 +26,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The Game Boy Advance emulator in src/web/mgba/ is mGBA, Copyright (c) 2013-2026 Jeffrey Pfau,
+compiled to WebAssembly by Nicholas VanCise and unchanged here: the files of the npm package
+@thenick775/mgba-wasm 2.7.1. It is under the Mozilla Public License 2.0 (src/web/mgba/LICENSE),
+and its source is https://github.com/thenick775/mgba at tag v2.7.1. It contains inih, Copyright
+(c) 2009-2020 Ben Hoyt (BSD 3-Clause, src/web/mgba/LICENSE.inih),
+and the public domain LZMA SDK, MurmurHash3 and SQLite.

@@ -190,6 +190,14 @@ fn tools() -> Value {
             &["novel", "chapter"],
         ),
         tool(
+            "list_games",
+            "List the user's Game Boy Advance games, with the address of the page that plays each \
+             and whether it has a saved game.",
+            true,
+            json!({}),
+            &[],
+        ),
+        tool(
             "explain_image",
             "Explain a picture of a Japanese page (JPEG, PNG or WebP): text, reading, meaning, \
              grammar and words per bubble. Runs hondana's own agent, so it can take minutes.",
@@ -495,6 +503,10 @@ fn call(data: &Path, settings: &Settings, name: &str, args: Value, cancel: &Atom
             let novels = crate::novels::shelf(data).map_err(|e| anyhow::anyhow!("{e}"))?;
             Ok(json!({ "novels": novels }))
         }
+        "list_games" => {
+            let games = crate::games::shelf(data).map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({ "games": games }))
+        }
         "novel_chapters" => {
             let args: Novel = arguments(args)?;
             crate::novels::about(data, &args.novel).map_err(|e| anyhow::anyhow!("{e}"))
@@ -747,7 +759,7 @@ mod tests {
         );
         assert_eq!(out.len(), 5, "notifications get no answer");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 44);
+        assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 45);
         assert!(out[1]["result"].get("resultType").is_none());
         assert_eq!(out[2]["result"]["supportedVersions"][0], MODERN);
         assert_eq!(out[2]["result"]["resultType"], "complete");

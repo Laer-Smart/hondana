@@ -78,6 +78,7 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
         return (StatusCode::UNAUTHORIZED, challenge, "sign in").into_response();
     }
     let player = request.uri().path() == "/shorts";
+    let game = crate::games::runs_emulator(request.uri().path());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     // The pages are inside the program, so they change with every update: a browser that kept
@@ -90,7 +91,7 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
                 .iter()
                 .any(|code| kind.starts_with(code))
         });
-    if code {
+    if code && !headers.contains_key(header::CACHE_CONTROL) {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     headers.insert(
@@ -98,10 +99,22 @@ async fn guard(State(app): State<Shared>, request: Request, next: Next) -> Respo
         HeaderValue::from_static(if player {
             // The Shorts page alone may show YouTube's player, and nothing else from elsewhere.
             "default-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'"
+        } else if game {
+            // The emulator is WebAssembly, which a browser only compiles when told it may.
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'"
         } else {
             "default-src 'self'; frame-ancestors 'none'"
         }),
     );
+    if game {
+        // It runs in threads that share memory, which needs a page cut off from other sites.
+        for (name, value) in [
+            ("cross-origin-opener-policy", "same-origin"),
+            ("cross-origin-embedder-policy", "require-corp"),
+        ] {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
+    }
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -310,6 +323,7 @@ pub(crate) fn routes(
         .merge(crate::gate::router())
         .merge(crate::library::router(suwayomi))
         .merge(crate::novels::router())
+        .merge(crate::games::router())
         .merge(crate::progress::router())
         .merge(crate::read::router())
         .merge(crate::words::router())
@@ -424,6 +438,13 @@ mod tests {
             policy("/shorts").await,
             "default-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'"
         );
+        // Only the game page and its emulator may compile WebAssembly.
+        for path in ["/play", "/mgba/2.7.1/mgba.js"] {
+            assert_eq!(
+                policy(path).await,
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'"
+            );
+        }
         let strict = "default-src 'self'; frame-ancestors 'none'";
         for path in [
             "/",
@@ -439,6 +460,7 @@ mod tests {
             "/library.js",
             "/api/shorts",
             "/api/shorts/sources",
+            "/api/games",
         ] {
             assert_eq!(policy(path).await, strict, "{path}");
         }

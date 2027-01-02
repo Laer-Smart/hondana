@@ -2,6 +2,7 @@ mod ai;
 mod anime;
 mod cards_api;
 mod dictionary;
+mod games;
 mod gate;
 mod library;
 mod manatan;

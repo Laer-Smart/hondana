@@ -85,9 +85,10 @@ header.shell {
 .shell .lib { display: none }
 /* A phone's bar has no room for Progress; the Words page links to it. */
 @media (max-width: 859px) { .shell nav a[data-nav=progress] { display: none } }
-.tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--line) }
-.tabs a { min-height: 44px; display: flex; align-items: center; padding: 0 10px; color: var(--soft); text-decoration: none }
+.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 0 16px; border-bottom: 1px solid var(--line) }
+.tabs a { flex: none; min-height: 44px; display: flex; white-space: nowrap; align-items: center; padding: 0 10px; color: var(--soft); text-decoration: none }
 .tabs a[aria-current=page] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink) }
+@media (max-width: 430px) { .tabs { gap: 0; justify-content: space-between } .tabs a { padding: 0 6px; font-size: 15px } }
 
 /* ... and a sidebar on wide screens. */
 @media (min-width: 860px) {
