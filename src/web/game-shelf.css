@@ -1,0 +1,300 @@
+/* Cartridge shelf. All colours follow the library's paper theme. */
+.game-add {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.game-add::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(currentColor 0 0) center / 12px 2px no-repeat,
+    linear-gradient(currentColor 0 0) center / 2px 12px no-repeat;
+}
+
+.game-add:disabled {
+  cursor: wait;
+}
+
+.game-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 20px 0 12px;
+  color: var(--ink);
+  font: 500 13px/1.5 var(--font);
+}
+
+.game-summary > :last-child {
+  color: color-mix(in srgb, var(--ink) 78%, var(--paper));
+}
+
+.game-shelf {
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 18px 12px;
+}
+
+.game-shelf > li {
+  min-width: 0;
+  display: flex;
+}
+
+.game-shelf *,
+.game-shelf *::before,
+.game-shelf *::after {
+  box-sizing: border-box;
+}
+
+.game-blue {
+  --label: var(--blue-bg);
+  --letter: var(--blue-ink);
+}
+
+.game-green {
+  --label: var(--green-bg);
+  --letter: var(--green-ink);
+}
+
+.game-yellow {
+  --label: var(--yellow-bg);
+  --letter: var(--yellow-ink);
+}
+
+.game-red {
+  --label: var(--red-bg);
+  --letter: var(--red-ink);
+}
+
+.game-shelf .game-cart {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 8px 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font);
+  text-decoration: none;
+  box-shadow:
+    inset 0 1px 0 var(--paper),
+    0 2px 0 var(--grey-bg),
+    0 4px 6px var(--line);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+/* The shallow ridges along the top edge of the shell. */
+.game-grip {
+  display: block;
+  width: 44%;
+  height: 7px;
+  margin: 8px auto;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px 3px
+  );
+}
+
+.game-label {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 106px;
+  padding: 10px 11px 14px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--label);
+  color: var(--letter);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* A small stepped print in the corner of each paper label. */
+.game-label::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: 42px;
+  height: 30px;
+  opacity: .09;
+  background: currentColor;
+  clip-path: polygon(
+    0 100%, 0 80%, 25% 80%, 25% 60%, 50% 60%,
+    50% 40%, 75% 40%, 75% 20%, 100% 20%, 100% 100%
+  );
+}
+
+.game-format {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-format > :first-child {
+  font-weight: 750;
+  letter-spacing: .12em;
+}
+
+.game-name {
+  display: block;
+  margin: auto 0;
+  color: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: start;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
+  text-wrap: pretty;
+}
+
+.game-footer {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 1px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.game-save,
+.game-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.game-save {
+  color: color-mix(in srgb, var(--ink) 78%, var(--panel));
+}
+
+.game-save::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.game-save.has-save {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--green-bg);
+  color: var(--green-ink);
+  font-weight: 600;
+}
+
+.game-save.has-save::before {
+  background: currentColor;
+}
+
+.game-action {
+  margin-left: auto;
+  padding: 3px 2px;
+  font-weight: 650;
+}
+
+.game-action::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+  border-left: 6px solid currentColor;
+  border-right: 0;
+}
+
+/* Recessed contact strip along the bottom edge. */
+.game-contacts {
+  display: block;
+  width: 52%;
+  height: 6px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background:
+    repeating-linear-gradient(
+      to right,
+      transparent 0 3px,
+      var(--line) 3px 5px
+    ),
+    var(--grey-bg);
+}
+
+.game-cart:focus-visible,
+.game-add:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+@media (hover: hover) {
+  .game-shelf .game-cart:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      inset 0 1px 0 var(--paper),
+      0 2px 0 var(--grey-bg),
+      0 6px 14px var(--line);
+  }
+}
+
+.game-shelf .game-cart:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+@media (min-width: 560px) {
+  .game-shelf {
+    grid-template-columns: repeat(auto-fill, minmax(174px, 1fr));
+    gap: 22px 18px;
+  }
+
+  .game-label {
+    min-height: 122px;
+    padding: 12px 14px 16px;
+  }
+
+  .game-name {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-shelf .game-cart {
+    transition: none;
+  }
+
+  .game-shelf .game-cart:hover,
+  .game-shelf .game-cart:active {
+    transform: none;
+  }
+}

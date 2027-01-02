@@ -280,6 +280,10 @@ pub fn router() -> Router<Shared> {
             get(|| async { file("text/javascript", include_str!("web/game-shelf.js")) }),
         )
         .route(
+            "/game-shelf.css",
+            get(|| async { file("text/css", include_str!("web/game-shelf.css")) }),
+        )
+        .route(
             "/mgba/2.7.1/mgba.wrapper.js",
             get(|| async {
                 emulator(
